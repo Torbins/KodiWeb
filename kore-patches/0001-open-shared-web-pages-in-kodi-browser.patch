@@ -1,0 +1,397 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 820e49f2..5a3759e7 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -124,6 +124,19 @@
+                 android:resource="@xml/shortcuts" />
+         </activity>
+ 
++        <!-- Auxiliary activity to handle "Open in Kodi browser" share intents (web pages shared from a
++             browser or another app go to Kodi's web browser addon, script.cefbrowser) -->
++        <activity
++            android:name=".ShareBrowserActivity"
++            android:exported="true"
++            android:theme="@android:style/Theme.Translucent.NoTitleBar">
++            <intent-filter android:label="@string/open_in_kodi_browser">
++                <action android:name="android.intent.action.SEND" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <data android:mimeType="text/plain" />
++            </intent-filter>
++        </activity>
++
+         <!-- Auxiliary activity to handle "Queue on Kodi" share intents -->
+         <activity
+             android:name=".ShareQueueActivity"
+@@ -199,6 +212,7 @@
+         <activity android:name=".ui.sections.video.PVRActivity" />
+         <activity android:name=".ui.sections.video.AllCastActivity" />
+         <activity android:name=".ui.sections.favourites.FavouritesActivity" />
++        <activity android:name=".ui.sections.browser.BrowserActivity" />
+ 
+         <!-- Providers -->
+         <provider
+diff --git a/app/src/main/java/org/xbmc/kore/ShareOpenActivity.java b/app/src/main/java/org/xbmc/kore/ShareOpenActivity.java
+index b00b469a..942ce8ee 100644
+--- a/app/src/main/java/org/xbmc/kore/ShareOpenActivity.java
++++ b/app/src/main/java/org/xbmc/kore/ShareOpenActivity.java
+@@ -179,7 +179,7 @@ public class ShareOpenActivity extends Activity {
+      * @param intent The intent to extract a shared URI from
+      * @return The URI extracted from the intent, or null if none was found
+      */
+-    private Uri extractUriFromIntent(Intent intent) {
++    protected Uri extractUriFromIntent(Intent intent) {
+         Uri uri = null;
+ 
+         if ("text/plain".equals(intent.getType())) {
+diff --git a/app/src/main/java/org/xbmc/kore/jsonrpc/method/Addons.java b/app/src/main/java/org/xbmc/kore/jsonrpc/method/Addons.java
+index 69ff2485..8eb8f258 100644
+--- a/app/src/main/java/org/xbmc/kore/jsonrpc/method/Addons.java
++++ b/app/src/main/java/org/xbmc/kore/jsonrpc/method/Addons.java
+@@ -49,6 +49,15 @@ public class Addons {
+             addParameterToRequest("addonid", addonId);
+         }
+ 
++        /**
++         * Executes the given addon with the given parameters (the script's arguments)
++         */
++        public ExecuteAddon(String addonId, String... params) {
++            super();
++            addParameterToRequest("addonid", addonId);
++            addParameterToRequest("params", params);
++        }
++
+         @Override
+         public String getMethodName() {
+             return METHOD_NAME;
+diff --git a/app/src/main/java/org/xbmc/kore/ui/generic/NavigationDrawerFragment.java b/app/src/main/java/org/xbmc/kore/ui/generic/NavigationDrawerFragment.java
+index 3058b0c2..64064c4f 100644
+--- a/app/src/main/java/org/xbmc/kore/ui/generic/NavigationDrawerFragment.java
++++ b/app/src/main/java/org/xbmc/kore/ui/generic/NavigationDrawerFragment.java
+@@ -49,6 +49,7 @@ import org.xbmc.kore.host.HostInfo;
+ import org.xbmc.kore.host.HostManager;
+ import org.xbmc.kore.ui.sections.addon.AddonsActivity;
+ import org.xbmc.kore.ui.sections.audio.MusicActivity;
++import org.xbmc.kore.ui.sections.browser.BrowserActivity;
+ import org.xbmc.kore.ui.sections.favourites.FavouritesActivity;
+ import org.xbmc.kore.ui.sections.file.FileActivity;
+ import org.xbmc.kore.ui.sections.hosts.HostManagerActivity;
+@@ -89,7 +90,8 @@ public class NavigationDrawerFragment extends Fragment {
+             ACTIVITY_ADDONS = 7,
+             ACTIVITY_SETTINGS = 8,
+             ACTIVITY_FAVOURITES = 9,
+-            ACTIVITY_LOCAL_FILES = 10;
++            ACTIVITY_LOCAL_FILES = 10,
++            ACTIVITY_BROWSER = 11;
+ 
+ 
+     // The current selected item id (based on the activity)
+@@ -153,6 +155,9 @@ public class NavigationDrawerFragment extends Fragment {
+         items.add(new DrawerItem()); // Divider
+         items.add(new DrawerItem(DrawerItem.TYPE_NORMAL_ITEM, ACTIVITY_REMOTE,
+                                  getString(R.string.remote), R.drawable.ic_round_gamepad_24));
++        // Kodi's web browser (script.cefbrowser): always shown, it is not in the per-host item set
++        items.add(new DrawerItem(DrawerItem.TYPE_NORMAL_ITEM, ACTIVITY_BROWSER,
++                                 getString(R.string.web_browser), R.drawable.ic_round_language_24));
+         if (shownItems.contains(String.valueOf(ACTIVITY_MOVIES)))
+             items.add(new DrawerItem(DrawerItem.TYPE_NORMAL_ITEM, ACTIVITY_MOVIES,
+                                      getString(R.string.movies), R.drawable.ic_round_movie_24));
+@@ -329,6 +334,8 @@ public class NavigationDrawerFragment extends Fragment {
+             return ACTIVITY_ADDONS;
+         else if (activity instanceof SettingsActivity)
+             return ACTIVITY_SETTINGS;
++        else if (activity instanceof BrowserActivity)
++            return ACTIVITY_BROWSER;
+ 
+         return -1;
+     }
+@@ -338,7 +345,7 @@ public class NavigationDrawerFragment extends Fragment {
+      */
+     private static final SparseArray<Class> activityItemIdMap;
+     static {
+-        activityItemIdMap = new SparseArray<>(11);
++        activityItemIdMap = new SparseArray<>(12);
+         activityItemIdMap.put(ACTIVITY_HOSTS, HostManagerActivity.class);
+         activityItemIdMap.put(ACTIVITY_REMOTE, RemoteActivity.class);
+         activityItemIdMap.put(ACTIVITY_MOVIES, MoviesActivity.class);
+@@ -350,6 +357,7 @@ public class NavigationDrawerFragment extends Fragment {
+         activityItemIdMap.put(ACTIVITY_PVR, PVRActivity.class);
+         activityItemIdMap.put(ACTIVITY_ADDONS, AddonsActivity.class);
+         activityItemIdMap.put(ACTIVITY_SETTINGS, SettingsActivity.class);
++        activityItemIdMap.put(ACTIVITY_BROWSER, BrowserActivity.class);
+ 
+     }
+     private void selectItem(DrawerItem item, int position) {
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 014e7423..2e6a225b 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -434,6 +434,12 @@
+ 
+     <string name="play_on_kodi">Play on Kodi</string>
+     <string name="queue_on_kodi">Queue on Kodi</string>
++    <string name="open_in_kodi_browser">Open in Kodi browser</string>
++    <string name="web_browser">Web browser</string>
++    <string name="browser_remote_not_installed">The browser remote isn\'t installed on this media center. Install the Web Browser Remote add-on (webinterface.cefbrowser) and enable it.</string>
++    <string name="browser_remote_auth_failed">The media center rejected the web server user name or password. Check them in this media center\'s settings in Kore.</string>
++    <string name="opening_in_kodi_browser">Opening in Kodi browser</string>
++    <string name="kodi_browser_not_available">Couldn\'t open the web browser on Kodi (is the Web Browser addon installed?): %1$s</string>
+     <string name="pause_call_incoming_title">Incoming call</string>
+     <string name="pause_call_incoming_message">Check your phone, someone is calling you</string>
+ 
+diff --git a/app/src/main/java/org/xbmc/kore/ShareBrowserActivity.java b/app/src/main/java/org/xbmc/kore/ShareBrowserActivity.java
+new file mode 100644
+index 00000000..70f8b8c4
+--- /dev/null
++++ b/app/src/main/java/org/xbmc/kore/ShareBrowserActivity.java
+@@ -0,0 +1,102 @@
++package org.xbmc.kore;
++
++import android.content.Intent;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.Looper;
++import android.widget.Toast;
++
++import androidx.core.content.pm.ShortcutManagerCompat;
++
++import org.xbmc.kore.host.HostInfo;
++import org.xbmc.kore.host.HostManager;
++import org.xbmc.kore.jsonrpc.ApiCallback;
++import org.xbmc.kore.jsonrpc.method.Addons;
++import org.xbmc.kore.ui.sections.browser.BrowserActivity;
++import org.xbmc.kore.ui.sections.remote.RemoteActivity;
++import org.xbmc.kore.utils.LogUtils;
++
++import java.io.UnsupportedEncodingException;
++import java.net.URLEncoder;
++
++/**
++ * Auxiliary activity with no UI that handles "Open in Kodi browser" share intents: opens the shared
++ * web page in Kodi's web browser addon (script.cefbrowser), then shows Kore's web browser remote.
++ * If the browser is open already, the addon loads the page there.
++ */
++public class ShareBrowserActivity extends ShareOpenActivity {
++    private static final String TAG = LogUtils.makeLogTag(ShareBrowserActivity.class);
++
++    public static final String BROWSER_ADDON_ID = "script.cefbrowser";
++
++    @Override
++    protected void handleStartIntent(Intent intent) {
++        final HostManager hostManager = HostManager.getInstance(this);
++
++        String shortcutId = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID);
++        if (shortcutId != null) {
++            int hostId = Integer.parseInt(shortcutId);
++            for (HostInfo host : hostManager.getHosts()) {
++                if (host.getId() == hostId) {
++                    hostManager.switchHost(host);
++                    break;
++                }
++            }
++        }
++
++        String address = getAddress(intent);
++        if (hostManager.getConnection() == null || address == null) {
++            startActivity(new Intent(this, RemoteActivity.class));
++            finish();
++            return;
++        }
++
++        // Kodi splits script arguments at commas (also inside quotes), so the address goes
++        // percent-encoded; the addon decodes "url=<encoded>".
++        String param;
++        try {
++            param = "url=" + URLEncoder.encode(address, "UTF-8");
++        } catch (UnsupportedEncodingException e) {
++            param = address;
++        }
++        LogUtils.LOGD(TAG, "Opening in Kodi browser: " + address);
++        new Addons.ExecuteAddon(BROWSER_ADDON_ID, param).execute(
++                hostManager.getConnection(),
++                new ApiCallback<>() {
++                    @Override
++                    public void onSuccess(String result) {
++                        Toast.makeText(ShareBrowserActivity.this, R.string.opening_in_kodi_browser,
++                                       Toast.LENGTH_SHORT).show();
++                        startActivity(new Intent(ShareBrowserActivity.this, BrowserActivity.class)
++                                              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
++                        finish();
++                    }
++
++                    @Override
++                    public void onError(int errorCode, String description) {
++                        LogUtils.LOGE(TAG, "Open in Kodi browser failed: " + description);
++                        Toast.makeText(ShareBrowserActivity.this,
++                                       getString(R.string.kodi_browser_not_available, description),
++                                       Toast.LENGTH_LONG).show();
++                        finish();
++                    }
++                }, new Handler(Looper.getMainLooper()));
++    }
++
++    /**
++     * The shared web address: a link in the shared text or the intent's data. Shared text without a
++     * link (a word, a phrase) is passed as is: the browser searches for it.
++     */
++    private String getAddress(Intent intent) {
++        Uri uri = extractUriFromIntent(intent);
++        if (uri != null && uri.getScheme() != null &&
++            (uri.getScheme().equals("http") || uri.getScheme().equals("https"))) {
++            return uri.toString();
++        }
++        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
++        if (text != null && !text.trim().isEmpty()) {
++            return text.trim();
++        }
++        return null;
++    }
++}
+diff --git a/app/src/main/java/org/xbmc/kore/ui/sections/browser/BrowserActivity.java b/app/src/main/java/org/xbmc/kore/ui/sections/browser/BrowserActivity.java
+new file mode 100644
+index 00000000..3cbeb24a
+--- /dev/null
++++ b/app/src/main/java/org/xbmc/kore/ui/sections/browser/BrowserActivity.java
+@@ -0,0 +1,21 @@
++package org.xbmc.kore.ui.sections.browser;
++
++import androidx.fragment.app.Fragment;
++
++import org.xbmc.kore.R;
++import org.xbmc.kore.ui.BaseMediaActivity;
++
++/**
++ * "Web browser" section: remote control for Kodi's web browser addon (script.cefbrowser)
++ */
++public class BrowserActivity extends BaseMediaActivity {
++    @Override
++    protected String getActionBarTitle() {
++        return getString(R.string.web_browser);
++    }
++
++    @Override
++    protected Fragment createFragment() {
++        return new BrowserRemoteFragment();
++    }
++}
+diff --git a/app/src/main/java/org/xbmc/kore/ui/sections/browser/BrowserRemoteFragment.java b/app/src/main/java/org/xbmc/kore/ui/sections/browser/BrowserRemoteFragment.java
+new file mode 100644
+index 00000000..66adff4d
+--- /dev/null
++++ b/app/src/main/java/org/xbmc/kore/ui/sections/browser/BrowserRemoteFragment.java
+@@ -0,0 +1,105 @@
++package org.xbmc.kore.ui.sections.browser;
++
++import android.annotation.SuppressLint;
++import android.os.Bundle;
++import android.view.LayoutInflater;
++import android.view.View;
++import android.view.ViewGroup;
++import android.webkit.HttpAuthHandler;
++import android.webkit.WebResourceRequest;
++import android.webkit.WebResourceResponse;
++import android.webkit.WebSettings;
++import android.webkit.WebView;
++import android.webkit.WebViewClient;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.fragment.app.Fragment;
++
++import org.xbmc.kore.R;
++import org.xbmc.kore.host.HostInfo;
++import org.xbmc.kore.host.HostManager;
++
++/**
++ * Shows the browser remote page of the Web Browser Remote web interface addon
++ * (webinterface.cefbrowser), served by Kodi at http://host:port/addons/webinterface.cefbrowser/:
++ * address bar, touchpad, keyboard and video controls for Kodi's web browser. The page signs in
++ * with the host's web server credentials.
++ */
++public class BrowserRemoteFragment extends Fragment {
++    public static final String REMOTE_PATH = "/addons/webinterface.cefbrowser/";
++
++    private WebView webView;
++    private boolean authTried;
++
++    @SuppressLint("SetJavaScriptEnabled")
++    @Nullable
++    @Override
++    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
++                             @Nullable Bundle savedInstanceState) {
++        webView = new WebView(requireContext());
++        WebSettings settings = webView.getSettings();
++        settings.setJavaScriptEnabled(true);
++        settings.setDomStorageEnabled(true);
++
++        final HostInfo host = HostManager.getInstance(requireContext()).getHostInfo();
++        if (host == null) {
++            showMessage(getString(R.string.no_xbmc_configured));
++            return webView;
++        }
++        webView.setWebViewClient(new WebViewClient() {
++            @Override
++            public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String h, String realm) {
++                // Once: wrong credentials would otherwise loop.
++                if (!authTried && host.getUsername() != null && !host.getUsername().isEmpty()) {
++                    authTried = true;
++                    handler.proceed(host.getUsername(), host.getPassword() == null ? "" : host.getPassword());
++                } else {
++                    handler.cancel();
++                    showMessage(getString(R.string.browser_remote_auth_failed));
++                }
++            }
++
++            @Override
++            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
++                if (request.isForMainFrame() && response.getStatusCode() == 404) {
++                    showMessage(getString(R.string.browser_remote_not_installed));
++                }
++            }
++
++            @Override
++            public void onPageFinished(WebView view, String url) {
++                authTried = false;
++            }
++        });
++        webView.loadUrl("http://" + host.getAddress() + ":" + host.getHttpPort() + REMOTE_PATH);
++        return webView;
++    }
++
++    private void showMessage(String message) {
++        String html = "<html><body style='font:16px sans-serif;padding:16px;color:#888'>" +
++                      android.text.TextUtils.htmlEncode(message) + "</body></html>";
++        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
++    }
++
++    @Override
++    public void onResume() {
++        super.onResume();
++        if (webView != null) webView.onResume();
++    }
++
++    @Override
++    public void onPause() {
++        if (webView != null) webView.onPause();
++        super.onPause();
++    }
++
++    @Override
++    public void onDestroyView() {
++        if (webView != null) {
++            webView.destroy();
++            webView = null;
++        }
++        super.onDestroyView();
++    }
++}
+diff --git a/app/src/main/res/drawable/ic_round_language_24.xml b/app/src/main/res/drawable/ic_round_language_24.xml
+new file mode 100644
+index 00000000..0335ca0b
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_round_language_24.xml
+@@ -0,0 +1,5 @@
++<vector android:height="24dp" android:tint="#FFFFFF"
++    android:viewportHeight="24" android:viewportWidth="24"
++    android:width="24dp" xmlns:android="http://schemas.android.com/apk/res/android">
++    <path android:fillColor="@android:color/white" android:pathData="M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM18.92,8h-2.95c-0.32,-1.25 -0.78,-2.45 -1.38,-3.56 1.84,0.63 3.37,1.91 4.33,3.56zM12,4.04c0.83,1.2 1.48,2.53 1.91,3.96h-3.82c0.43,-1.43 1.08,-2.76 1.91,-3.96zM4.26,14C4.1,13.36 4,12.69 4,12s0.1,-1.36 0.26,-2h3.38c-0.08,0.66 -0.14,1.32 -0.14,2 0,0.68 0.06,1.34 0.14,2L4.26,14zM5.08,16h2.95c0.32,1.25 0.78,2.45 1.38,3.56 -1.84,-0.63 -3.37,-1.9 -4.33,-3.56zM8.03,8L5.08,8c0.96,-1.66 2.49,-2.93 4.33,-3.56C8.81,5.55 8.35,6.75 8.03,8zM12,19.96c-0.83,-1.2 -1.48,-2.53 -1.91,-3.96h3.82c-0.43,1.43 -1.08,2.76 -1.91,3.96zM14.34,14L9.66,14c-0.09,-0.66 -0.16,-1.32 -0.16,-2 0,-0.68 0.07,-1.35 0.16,-2h4.68c0.09,0.65 0.16,1.32 0.16,2 0,0.68 -0.07,1.34 -0.16,2zM14.59,19.56c0.6,-1.11 1.06,-2.31 1.38,-3.56h2.95c-0.96,1.65 -2.49,2.93 -4.33,3.56zM16.36,14c0.08,-0.66 0.14,-1.32 0.14,-2 0,-0.68 -0.06,-1.34 -0.14,-2h3.38c0.16,0.64 0.26,1.31 0.26,2s-0.1,1.36 -0.26,2h-3.38z"/>
++</vector>
