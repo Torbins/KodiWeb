@@ -1,0 +1,51 @@
+<!doctype html>
+<title>EME probe</title>
+<!-- Probes which EME key systems the browser offers. Results are shown on the
+     page and written with console.warn("EME ...") so they land in
+     chrome_debug.log. -->
+<!-- EME needs a secure, non-opaque origin: serve it over http://localhost,
+     not file://. -->
+<style>body { font: 13px sans-serif; background: #fff; margin: 16px; } pre { white-space: pre-wrap; }
+.ok { color: #070; } .no { color: #a00; }</style>
+<h1>EME probe</h1>
+<pre id="out"></pre>
+<script>
+const out = document.getElementById("out");
+function line(text, ok) {
+  const s = document.createElement("span");
+  s.className = ok ? "ok" : "no";
+  s.textContent = text + "\n";
+  out.appendChild(s);
+  console.warn("EME " + text);
+}
+const systems = ["com.widevine.alpha", "org.w3.clearkey", "com.microsoft.playready", "com.microsoft.playready.recommendation"];
+const types = [
+  ['video/mp4; codecs="avc1.42E01E"', 'audio/mp4; codecs="mp4a.40.2"'],
+  ['video/webm; codecs="vp9"', 'audio/webm; codecs="opus"'],
+];
+(async () => {
+  line("UA: " + navigator.userAgent, true);
+  line("requestMediaKeySystemAccess: " + typeof navigator.requestMediaKeySystemAccess, !!navigator.requestMediaKeySystemAccess);
+  for (const ks of systems) {
+    for (const [v, a] of types) {
+      for (const robustness of ["", "SW_SECURE_CRYPTO", "HW_SECURE_ALL"]) {
+        if (robustness && ks !== "com.widevine.alpha") continue;
+        const cfg = [{
+          initDataTypes: ["cenc", "webm", "keyids"],
+          videoCapabilities: [{contentType: v, robustness}],
+          audioCapabilities: [{contentType: a, robustness: robustness ? "SW_SECURE_CRYPTO" : ""}],
+        }];
+        const label = `${ks} ${v.split(";")[0]}${robustness ? " " + robustness : ""}`;
+        try {
+          const acc = await navigator.requestMediaKeySystemAccess(ks, cfg);
+          const mk = await acc.createMediaKeys();
+          line(`${label}: OK (${mk ? "MediaKeys created" : "no keys"})`, true);
+        } catch (e) {
+          line(`${label}: ${e.name}: ${e.message}`, false);
+        }
+      }
+    }
+  }
+  line("done", true);
+})();
+</script>

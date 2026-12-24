@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Popup test opener</title>
+<style>
+  body { background: #17324d; color: white; font: 24px sans-serif; }
+  main { position: absolute; inset: 0; display: grid; place-content: center; gap: 16px; text-align: center; }
+  button, input, select { font: inherit; padding: 10px; }
+  .login { background: #24483c; }
+  #settings { position: absolute; top: 16px; left: 18px; margin: 0; font-size: 16px; }
+</style>
+<main id="content"></main>
+<p id="settings"></p>
+<script>
+  // Serve this file over HTTP. For a cross-origin callback, serve it on a
+  // second port on the same host and pass ?peer=http://host:second-port.
+  const params = new URLSearchParams(location.search);
+  const content = document.querySelector("#content");
+  const settings = document.querySelector("#settings");
+  function showSettings() {
+    const mobile = navigator.userAgentData?.mobile ?? /\bMobile\b/.test(navigator.userAgent);
+    const scale = Number(devicePixelRatio.toFixed(3));
+    settings.textContent = `${mobile ? "Mobile" : "Desktop"} · device scale ${scale}×`;
+  }
+  function watchScale() {
+    showSettings();
+    // The first script can run before CEF delivers the view's scale. Rearm
+    // the query after each change so the label follows the rendered page.
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+      .addEventListener("change", watchScale, { once: true });
+  }
+  addEventListener("resize", showSettings);
+  watchScale();
+  if (params.has("login")) {
+    document.title = "Popup test login";
+    document.body.className = "login";
+    content.innerHTML = `<form>
+      <label>Test input <input id="value" required autofocus></label>
+      <label>Choose <select id="choice"><option>Default</option><option>Second</option></select></label>
+      <button>Finish</button>
+      <p>Enter <strong>popup-test</strong> and submit.</p>
+    </form>`;
+    content.querySelector("form").onsubmit = (event) => {
+      event.preventDefault();
+      const shared = document.cookie.split("; ").includes("kodiweb_popup_test=1");
+      if (window.opener) {
+        window.opener.postMessage({ value: document.querySelector("#value").value, shared },
+                                  params.get("opener"));
+        window.close();
+      }
+    };
+  } else {
+    document.cookie = "kodiweb_popup_test=1; Path=/; SameSite=Lax";
+    const target = new URL(location.pathname, params.get("peer") || location.origin);
+    target.searchParams.set("login", "");
+    target.searchParams.set("opener", location.origin);
+    content.innerHTML = `<button id="open">Open test login</button><output id="result">Waiting</output>`;
+    let login;
+    document.querySelector("#open").onclick = () => {
+      login = window.open(target.href, "test-login", "popup,width=650,height=600");
+      document.querySelector("#result").textContent = login ? "Waiting for popup" : "Popup blocked";
+    };
+    addEventListener("message", (event) => {
+      if (event.source !== login || event.origin !== target.origin)
+        return;
+      const pass = event.data.value === "popup-test" && event.data.shared;
+      document.querySelector("#result").textContent = pass ? "Callback and cookie OK" : "Test failed";
+      document.title = pass ? "Popup test passed" : "Popup test failed";
+    });
+  }
+</script>

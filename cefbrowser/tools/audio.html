@@ -1,0 +1,18 @@
+<!doctype html>
+<title>audio test</title>
+<!-- Click anywhere: a 440 Hz WebAudio tone for 3 s (Chromium's own audio
+     output, not the Kodi bridge). A full-window button, so a click at any
+     position and zoom hits it. -->
+<style>html, body { margin: 0; height: 100%; } button { width: 100%; height: 100%; font-size: 64px; }</style>
+<button id="b">Play a tone</button>
+<script>
+document.getElementById("b").onclick = () => {
+  const ctx = new AudioContext();
+  const o = ctx.createOscillator();
+  o.frequency.value = 440;
+  o.connect(ctx.destination);
+  o.start();
+  document.getElementById("b").textContent = "playing: " + ctx.state;
+  setTimeout(() => { o.stop(); document.getElementById("b").textContent = "done: " + ctx.state; }, 3000);
+};
+</script>

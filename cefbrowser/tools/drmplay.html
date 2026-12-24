@@ -1,0 +1,107 @@
+<!doctype html>
+<title>EME playback</title>
+<!-- Encrypted playback test. Serve over http://localhost (EME needs a secure
+     origin).
+     default: ck.mp4 next to this page, CENC with ClearKey
+       key 00112233445566778899aabbccddeeff, kid 0123456789abcdef0123456789abcdef
+       (made with ffmpeg -encryption_scheme cenc-aes-ctr ... -movflags
+       frag_keyframe+empty_moov+default_base_moof), played through MSE.
+     ?wv: Shaka Player with the public Shaka "Angel One" Widevine demo stream. -->
+<style>body { font: 13px sans-serif; background: #fff; margin: 16px; } pre { white-space: pre-wrap; }</style>
+<video id="v" width="640" height="360" controls muted></video>
+<pre id="out"></pre>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.6/shaka-player.compiled.js"></script>
+<script>
+const v = document.getElementById("v"), out = document.getElementById("out");
+const qp = new URLSearchParams(location.search);
+if (qp.has("sound")) v.muted = false;  // &sound: unmuted
+if (qp.has("vol")) v.volume = parseFloat(qp.get("vol"));  // &vol=0.3: element volume
+// &unmute=6: unmute after 6 s (then the bridge must follow; needs autoplay allowed)
+if (qp.has("unmute")) setTimeout(() => { v.muted = false; log("unmuted, volume " + v.volume); },
+                                 parseFloat(qp.get("unmute")) * 1000);
+function log(t) { out.textContent = t + "\n" + out.textContent; console.warn("EMEPLAY " + t); }  // newest first
+for (const ev of ["pause", "seeking", "seeked", "stalled", "ended"]) v.addEventListener(ev, () => log("event " + ev));
+const b64u = h => btoa(String.fromCharCode(...h.match(/../g).map(x => parseInt(x, 16))))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const KID = "0123456789abcdef0123456789abcdef", KEY = "00112233445566778899aabbccddeeff";
+
+v.addEventListener("error", () => log(`video error ${v.error && v.error.code}: ${v.error && v.error.message}`));
+v.addEventListener("waitingforkey", () => log("waitingforkey"));
+v.addEventListener("playing", () => log("playing"));
+setInterval(() => {
+  const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+  document.title = `t=${v.currentTime.toFixed(1)}`;
+  log(`t=${v.currentTime.toFixed(2)} paused=${v.paused} rs=${v.readyState} frames=${q.totalVideoFrames} dropped=${q.droppedVideoFrames}`);
+}, 3000);
+
+async function clearKey() {
+  const acc = await navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{
+    initDataTypes: ["cenc", "keyids"],
+    videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.4d401f"'}],
+    audioCapabilities: [{contentType: 'audio/mp4; codecs="mp4a.40.2"'}],
+  }]);
+  const keys = await acc.createMediaKeys();
+  await v.setMediaKeys(keys);
+  log("clearkey MediaKeys attached");
+  v.addEventListener("encrypted", e => log("encrypted event, initDataType " + e.initDataType));
+  // ffmpeg writes no pssh box, so no "encrypted" event: request the key by id.
+  const s = keys.createSession();
+  s.addEventListener("message", async () => {
+    const jwk = {keys: [{kty: "oct", kid: b64u(KID), k: b64u(KEY)}], type: "temporary"};
+    await s.update(new TextEncoder().encode(JSON.stringify(jwk)));
+    log("license applied");
+  });
+  await s.generateRequest("keyids", new TextEncoder().encode(JSON.stringify({kids: [b64u(KID)]})));
+  const ms = new MediaSource();
+  v.src = URL.createObjectURL(ms);
+  await new Promise(r => ms.addEventListener("sourceopen", r, {once: true}));
+  // ?vonly: ck_v.mp4, the same without audio (ffmpeg's CENC AAC breaks at 2 s).
+  const vonly = location.search.includes("vonly");
+  const sb = ms.addSourceBuffer(vonly ? 'video/mp4; codecs="avc1.4d401f"'
+                                      : 'video/mp4; codecs="avc1.4d401f, mp4a.40.2"');
+  const data = await (await fetch(vonly ? "ck_v.mp4" : "ck.mp4")).arrayBuffer();
+  sb.appendBuffer(data);
+  await new Promise(r => sb.addEventListener("updateend", r, {once: true}));
+  ms.endOfStream();
+  log(`appended ${data.byteLength} bytes`);
+  await v.play();
+}
+
+async function widevine() {
+  shaka.polyfill.installAll();
+  const p = new shaka.Player(v);
+  p.addEventListener("error", e => log("shaka error " + e.detail.code + " " + JSON.stringify(e.detail.data).slice(0, 300)));
+  // ?wv&proxy: license requests go through tools/licproxy.py, which saves them.
+  p.configure({drm: {servers: {"com.widevine.alpha": location.search.includes("proxy")
+      ? "/lic?tag=chromium" : "https://cwip-shaka-proxy.appspot.com/no_auth"}}});
+  // ?wv&sd: only variants up to 480 lines (the demo's HD variants use other keys).
+  if (location.search.includes("sd")) p.configure({restrictions: {maxHeight: 480}});
+  // ?wv&crypto: ask for keys usable for decrypt-only (what the Kodi bridge needs).
+  if (location.search.includes("crypto")) p.configure({drm: {advanced: {"com.widevine.alpha": {
+    videoRobustness: "SW_SECURE_CRYPTO", audioRobustness: "SW_SECURE_CRYPTO"}}}});
+  v.addEventListener("encrypted", e => log("encrypted event " + e.initDataType));
+  log("clear lead check: see bridge log for the first waitingforkey");
+  p.addEventListener("keystatuschanged", () => {
+    const st = p.getKeyStatuses();
+    log("key statuses: " + Object.entries(st).map(([k, v]) => k.slice(0, 8) + "=" + v).join(" "));
+  });
+  p.addEventListener("variantchanged", () => {
+    const t = p.getVariantTracks().find(t => t.active);
+    log(`variant ${t && t.width}x${t && t.height}`);
+  });
+  p.addEventListener("adaptation", () => {
+    const t = p.getVariantTracks().find(t => t.active);
+    log(`adaptation to ${t && t.width}x${t && t.height}`);
+  });
+  let lastKs = "";
+  setInterval(() => {
+    const ks = Object.entries(p.getKeyStatuses()).map(([k, s]) => k.slice(0, 8) + "=" + s).join(" ");
+    if (ks !== lastKs) log("key statuses: " + (lastKs = ks));
+  }, 1000);
+  await p.load("https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd");
+  log("shaka loaded, key system " + p.keySystem());
+  await v.play();
+}
+
+(location.search.includes("wv") ? widevine() : clearKey()).catch(e => log("failed: " + e.name + ": " + e.message));
+</script>

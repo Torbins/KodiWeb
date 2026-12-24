@@ -1,0 +1,9 @@
+<!doctype html><html><body style="margin:0;font:24px sans-serif">
+<!-- Video geometry test: as g_clip.html, but the page sets no background.
+     Kodi's video (960x540 at 20,30) must only show inside the red box; with a
+     transparent OSR background (CEFHOST_TRANSPARENT=1) it shows around it. -->
+<p style="margin:20px">no page background, overflow clip, scrolled 180,120</p>
+<div id=box style="position:absolute;left:200px;top:150px;width:600px;height:300px;overflow:hidden;border-radius:30px;outline:4px solid red">
+<video autoplay muted loop playsinline style="display:block;width:960px;height:540px;margin:0"
+ src="https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4"></video></div>
+<script>box.scrollLeft=180;box.scrollTop=120;</script></body></html>

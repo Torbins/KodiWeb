@@ -1,0 +1,9 @@
+<!doctype html><html><body style="margin:0;background:#fff;font:24px sans-serif">
+<!-- Video geometry test: video in a scrolled overflow:hidden box with rounded
+     corners. The box (600x300 at 200,150) shows the video's middle part; the
+     video itself (960x540) starts at 200-180, 150-120. -->
+<p style="margin:20px">overflow clip, scrolled 180,120</p>
+<div id=box style="position:absolute;left:200px;top:150px;width:600px;height:300px;overflow:hidden;border-radius:30px;outline:4px solid red">
+<video autoplay muted loop playsinline style="display:block;width:960px;height:540px;margin:0"
+ src="https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4"></video></div>
+<script>box.scrollLeft=180;box.scrollTop=120;</script></body></html>

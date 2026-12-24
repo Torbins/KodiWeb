@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Mouse test</title>
+<style>
+  body { font: 28px sans-serif; background: #fff; color: #000; margin: 40px; }
+  #log { font: 24px monospace; white-space: pre; background: #eee; padding: 10px; height: 330px; overflow: hidden; }
+  #pad { width: 600px; height: 200px; background: #cde; display: inline-block; vertical-align: top; }
+  #btn { font-size: 32px; padding: 10px 30px; }
+  #state { font: 26px monospace; }
+  .hov:hover { background: #fc0; }
+  #tall { height: 2500px; background: linear-gradient(#fff, #9cf); }
+</style>
+</head>
+<body>
+<div id="state">-</div>
+<div id="pad">drag area</div>
+<button id="btn" class="hov">Button (hover me)</button>
+<input id="txt" value="text field" style="font-size:28px">
+<input id="rng" type="range" min="0" max="100" value="10" style="width:400px">
+<p id="sel">Select some of this text by dragging across it with the mouse.</p>
+<div id="log"></div>
+<div id="tall">tall content for wheel scrolling</div>
+<script>
+  var lines = [], moves = 0, last = '';
+  function log(s) { lines.push(s); if (lines.length > 11) lines.shift(); document.getElementById('log').textContent = lines.join('\n'); }
+  ['mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      log(t + ' b=' + e.button + ' bs=' + e.buttons + ' d=' + e.detail + ' @' + e.clientX + ',' + e.clientY + ' ' + (e.target.id || e.target.tagName));
+    }, true);
+  });
+  document.addEventListener('mousemove', function (e) { moves++; last = e.clientX + ',' + e.clientY + ' bs=' + e.buttons; upd(); }, true);
+  document.addEventListener('wheel', function (e) { log('wheel dy=' + e.deltaY + ' @' + e.clientX + ',' + e.clientY); }, true);
+  document.getElementById('rng').addEventListener('input', upd);
+  document.addEventListener('selectionchange', upd);
+  window.addEventListener('scroll', upd);
+  function upd() {
+    document.getElementById('state').textContent = 'moves=' + moves + ' last=' + last + ' range=' + document.getElementById('rng').value +
+      ' scrollY=' + Math.round(scrollY) + ' sel="' + String(getSelection()).slice(0, 30) + '"';
+  }
+</script>
+</body>
+</html>

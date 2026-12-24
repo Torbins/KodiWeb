@@ -1,0 +1,9 @@
+<!doctype html><html><body style="margin:0;background:#fff;font:24px sans-serif">
+<!-- Video geometry test: cross-site iframe (127.0.0.1 page, localhost frame: an
+     out-of-process frame), with rounded corners. Open as
+     http://127.0.0.1:8099/g_oopif.html (python3 -m http.server 8099 in /storage/spike)
+     Expected Kodi video: 640x360 at 440,180. -->
+<p style="margin:20px">cross-site iframe (out-of-process frame)</p>
+<iframe src="http://localhost:8099/g_inner.html"
+ style="position:absolute;left:400px;top:150px;width:800px;height:450px;border:0;border-radius:24px"></iframe>
+</body></html>

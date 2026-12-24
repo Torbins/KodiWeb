@@ -1,0 +1,20 @@
+<!doctype html>
+<title>switch auto</title>
+<!-- Two muted videos played in turn without user input: A, then B, then A
+     again. Each switch makes the bridge open Kodi anew (listen, Player.Open,
+     accept), and A's second play restarts its pipeline. -->
+<video id="a" muted loop width="640" height="360"
+       src="https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4"></video>
+<video id="b" muted loop width="640" height="360"
+       src="https://test-videos.co.uk/vids/jellyfish/mp4/h264/1080/Jellyfish_1080_10s_5MB.mp4"></video>
+<p id="s"></p>
+<script>
+const a = document.getElementById("a"), b = document.getElementById("b"), s = document.getElementById("s");
+a.play();
+setTimeout(() => b.play(), 5000);
+setTimeout(() => a.play(), 10000);
+setInterval(() => {
+  s.textContent = `A ${a.paused ? "paused" : "playing"} ${a.currentTime.toFixed(1)} | ` +
+                  `B ${b.paused ? "paused" : "playing"} ${b.currentTime.toFixed(1)}`;
+}, 500);
+</script>

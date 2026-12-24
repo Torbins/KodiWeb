@@ -1,0 +1,16 @@
+<!doctype html><html><body style="margin:0;background:#fff;font:24px sans-serif;height:3000px">
+<!-- Video geometry test: a video in a CLOSED shadow root (page JS cannot see it),
+     scaled by a CSS transform. Expected Kodi video: 576x324 at 300,200 (scroll 0). -->
+<p style="margin:20px">closed shadow root, transform: scale(0.6)</p>
+<kodi-player style="position:absolute;left:300px;top:200px"></kodi-player>
+<script>
+customElements.define('kodi-player', class extends HTMLElement {
+  constructor() {
+    super();
+    const r = this.attachShadow({mode: 'closed'});
+    r.innerHTML = '<div style="transform:scale(0.6);transform-origin:0 0;width:960px">' +
+      '<video autoplay muted loop playsinline style="display:block;width:960px;height:540px" ' +
+      'src="https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4"></video></div>';
+  }
+});
+</script></body></html>

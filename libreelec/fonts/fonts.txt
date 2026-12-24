@@ -1,0 +1,39 @@
+# Fonts the KodiWeb image adds for the web browser. LibreELEC ships only
+# Liberation Sans/Serif/Mono: pages in Arabic, Indic scripts, Thai, Chinese,
+# Japanese or Korean, and emoji, showed empty boxes.
+#
+# fetch_fonts.sh downloads them into $LE/kodiweb/fonts and checks each SHA-256;
+# the kodiweb package installs them into /usr/share/fonts/noto.
+# URLs are pinned to a commit or tag: a new version needs new hashes here.
+#
+# <sha256> <size> <file name> <url>
+
+# Latin, Greek, Cyrillic (variable fonts: every weight and width in one file)
+511cc04b442ffcc3b24d65c2cc780bdffaf482b20ba0aebdc8f27b37017ff0f5 1581884 NotoSans[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSans/unhinted/variable-ttf/NotoSans%5Bwdth%2Cwght%5D.ttf
+0c9c7620381d710ac16269b1f1756f9ee05fa4c3bf7293ff04ef6723fcddbe9f 1857984 NotoSans-Italic[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSans/unhinted/variable-ttf/NotoSans-Italic%5Bwdth%2Cwght%5D.ttf
+8918809882ffe61eb32baf3f4b3420fda6c022f2219b1b0272755d70ecabc7de 1887176 NotoSerif[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSerif/unhinted/variable-ttf/NotoSerif%5Bwdth%2Cwght%5D.ttf
+e5c3ade5b59b3af8c48c24915580cab99f083bd728a81c343741fc09a0c76c9f 1925272 NotoSerif-Italic[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSerif/unhinted/variable-ttf/NotoSerif-Italic%5Bwdth%2Cwght%5D.ttf
+04b1bfffc598114f998c60f313f7a64df6c911ecfed47a24e27f03b1df34bf66 1692740 NotoSansMono[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansMono/unhinted/variable-ttf/NotoSansMono%5Bwdth%2Cwght%5D.ttf
+
+# Other scripts
+3b735d0b7f04ddd5c6a3d7fafba8d8216420d3cbbba93ded80f34ba37369de00 682836 NotoSansArabic[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansArabic/unhinted/variable-ttf/NotoSansArabic%5Bwdth%2Cwght%5D.ttf
+2a0af06d3e959ebc3f50a8c0042c24b671b6b3283d1ebbf3e7d39ef2b4ce62ba 35508 NotoSansHebrew[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansHebrew/unhinted/variable-ttf/NotoSansHebrew%5Bwdth%2Cwght%5D.ttf
+9f82923465ef82fb86c6b99cbdd4947ba832fe3335948de815b18adfd75947c7 564240 NotoSansDevanagari[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansDevanagari/unhinted/variable-ttf/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf
+f3d4a254574c1b93c2c98e2010818337e99c6a1351004e6da80a1e6cb841e8e2 372212 NotoSansBengali[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansBengali/unhinted/variable-ttf/NotoSansBengali%5Bwdth%2Cwght%5D.ttf
+1b29b0df004da1349788834621642324210cd7eec03ab060ce28babdc5f395e7 224256 NotoSansTamil[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansTamil/unhinted/variable-ttf/NotoSansTamil%5Bwdth%2Cwght%5D.ttf
+70bcda1aae0976b35ff22660b918d0f610a4bd5c7136cf7313072c0fe0186825 94872 NotoSansThai[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansThai/unhinted/variable-ttf/NotoSansThai%5Bwdth%2Cwght%5D.ttf
+80a8c24d6f7713a9f977ff29573b777a53aa1184e9a561e85fe31610819884b9 185884 NotoSansGeorgian[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansGeorgian/unhinted/variable-ttf/NotoSansGeorgian%5Bwdth%2Cwght%5D.ttf
+7b409af606108e954d9fb20afa4d259356d251f950f4ef707bac2cbc8c52de9a 91768 NotoSansArmenian[wdth,wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansArmenian/unhinted/variable-ttf/NotoSansArmenian%5Bwdth%2Cwght%5D.ttf
+
+# Symbols (no Noto Sans Math: its Arabic math letters won over Noto Sans Arabic for Arabic text)
+9dc0ef3c6eea7436e064409ae9d0e3cc1928e21ec5c1baf43096cfad208b2d0a 319352 NotoSansSymbols[wght].ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansSymbols/unhinted/variable-ttf/NotoSansSymbols%5Bwght%5D.ttf
+c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d 671568 NotoSansSymbols2-Regular.ttf https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSansSymbols2/hinted/ttf/NotoSansSymbols2-Regular.ttf
+
+# Chinese, Japanese, Korean (one weight: the browser synthesizes bold)
+b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a 19484784 NotoSansCJK-Regular.ttc https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTC/NotoSansCJK-Regular.ttc
+
+# Emoji (COLRv1 vector color glyphs: half the size of the bitmap NotoColorEmoji.ttf)
+b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c 5038236 Noto-COLRv1.ttf https://raw.githubusercontent.com/googlefonts/noto-emoji/v2026-09-24-unicode18_0/2D/fonts/Noto-COLRv1.ttf
+
+# The SIL Open Font License 1.1, which all of them use
+6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2 4301 OFL.txt https://raw.githubusercontent.com/googlefonts/noto-emoji/v2026-09-24-unicode18_0/2D/fonts/LICENSE

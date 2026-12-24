@@ -1,0 +1,16 @@
+<!doctype html><html><body style="margin:0;background:#fff;font:28px sans-serif">
+<!-- One video at a time: Kodi has one player. Play A, then Play B: B plays in
+     Kodi and A shows paused. Play A again: A plays (from where it was), B
+     shows paused. The state lines below show what the page thinks. -->
+<video id=a controls loop playsinline style="position:absolute;left:40px;top:80px;width:800px;height:450px"
+ src="https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4"></video>
+<video id=b controls loop playsinline style="position:absolute;left:1000px;top:80px;width:800px;height:450px"
+ src="https://test-videos.co.uk/vids/jellyfish/mp4/h264/1080/Jellyfish_1080_10s_5MB.mp4"></video>
+<button onclick="a.play()" style="position:absolute;left:290px;top:600px;width:300px;height:90px;font-size:32px">Play A</button>
+<button onclick="b.play()" style="position:absolute;left:1250px;top:600px;width:300px;height:90px;font-size:32px">Play B</button>
+<div id=sa style="position:absolute;left:40px;top:740px;width:800px"></div>
+<div id=sb style="position:absolute;left:1000px;top:740px;width:800px"></div>
+<script>
+function st(v){return (v.paused?'PAUSED':'PLAYING')+' t='+v.currentTime.toFixed(1)+' rs='+v.readyState;}
+setInterval(function(){sa.textContent='A: '+st(a);sb.textContent='B: '+st(b);},200);
+</script></body></html>

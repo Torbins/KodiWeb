@@ -1,0 +1,10 @@
+<!doctype html>
+<title>bridge test</title>
+<p>Muted autoplay: the media bridge opens Kodi's player without user input.</p>
+<video id="v" autoplay muted loop width="960" height="540"
+       src="https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4"></video>
+<p id="s">state</p>
+<script>
+const v = document.getElementById("v"), s = document.getElementById("s");
+setInterval(() => { s.textContent = `time ${v.currentTime.toFixed(1)} paused ${v.paused}`; }, 500);
+</script>

@@ -1,0 +1,10 @@
+<!doctype html><html><body style="margin:0;background:#fff;font:24px sans-serif">
+<!-- Video geometry test: two videos. The big one starts at once; after 5 s the
+     small one starts, and Kodi (one player) switches to it. Kodi's video must
+     then be at the small one (480x270 at 1300,600), not at the larger hole. -->
+<p style="margin:20px">two videos: big at 40,100 960x540, small at 1300,600 480x270 (starts after 5 s)</p>
+<video autoplay muted loop playsinline style="position:absolute;left:40px;top:100px;width:960px;height:540px"
+ src="https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4"></video>
+<video id=small muted loop playsinline style="position:absolute;left:1300px;top:600px;width:480px;height:270px;outline:3px solid blue"
+ src="https://test-videos.co.uk/vids/jellyfish/mp4/h264/1080/Jellyfish_1080_10s_5MB.mp4"></video>
+<script>setTimeout(function(){small.play()},5000);</script></body></html>
