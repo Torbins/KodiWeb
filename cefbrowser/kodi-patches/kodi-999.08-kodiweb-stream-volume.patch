@@ -1,0 +1,310 @@
+From 42f6fbb2a0cec1be206f157b8e69f03dcb63ae4e Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Fri, 4 Dec 2026 01:00:15 +0200
+Subject: [PATCH] Add JSON-RPC Player.SetStreamVolume: a player's own volume
+
+A web page's <video> that the browser plays through Kodi has its own
+volume and mute, which Kodi's player must follow without touching the
+user's master volume. Kodi's audio streams already have a volume of their
+own (IAEStream::SetVolume) that nothing used for players.
+
+IPlayer::SetStreamVolume (0..1) goes through VideoPlayer and its audio
+player to CAudioSinkAE, which keeps it for streams it creates later (the
+sink is made once audio decodes). OpenFile resets it to 1: the player
+object is reused for the next file. JSON-RPC 13.9.0: Player.SetStreamVolume
+{playerid, volume}.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ xbmc/application/ApplicationPlayer.cpp        |  7 ++++++
+ xbmc/application/ApplicationPlayer.h          |  1 +
+ xbmc/cores/IPlayer.h                          |  3 +++
+ xbmc/cores/VideoPlayer/AudioSinkAE.cpp        | 10 ++++++++
+ xbmc/cores/VideoPlayer/AudioSinkAE.h          |  4 ++++
+ xbmc/cores/VideoPlayer/IVideoPlayer.h         |  1 +
+ xbmc/cores/VideoPlayer/VideoPlayer.cpp        | 11 +++++++++
+ xbmc/cores/VideoPlayer/VideoPlayer.h          |  2 ++
+ xbmc/cores/VideoPlayer/VideoPlayerAudio.h     |  1 +
+ .../json-rpc/JSONServiceDescription.cpp       |  1 +
+ xbmc/interfaces/json-rpc/PlayerOperations.cpp | 24 +++++++++++++++++++
+ xbmc/interfaces/json-rpc/PlayerOperations.h   |  5 ++++
+ xbmc/interfaces/json-rpc/schema/methods.json  | 11 +++++++++
+ xbmc/interfaces/json-rpc/schema/version.txt   |  2 +-
+ 14 files changed, 82 insertions(+), 1 deletion(-)
+
+diff --git a/xbmc/application/ApplicationPlayer.cpp b/xbmc/application/ApplicationPlayer.cpp
+index 9d14233e22..0e38d54fb8 100644
+--- a/xbmc/application/ApplicationPlayer.cpp
++++ b/xbmc/application/ApplicationPlayer.cpp
+@@ -744,6 +744,13 @@ void CApplicationPlayer::SetAVDelay(float fValue)
+     player->SetAVDelay(fValue);
+ }
+ 
++void CApplicationPlayer::SetStreamVolume(float volume)
++{
++  std::shared_ptr<IPlayer> player = GetInternal();
++  if (player)
++    player->SetStreamVolume(volume);
++}
++
+ void CApplicationPlayer::SetDynamicRangeCompression(long drc)
+ {
+   std::shared_ptr<IPlayer> player = GetInternal();
+diff --git a/xbmc/application/ApplicationPlayer.h b/xbmc/application/ApplicationPlayer.h
+index 2a641d0815..1abb995769 100644
+--- a/xbmc/application/ApplicationPlayer.h
++++ b/xbmc/application/ApplicationPlayer.h
+@@ -148,6 +148,7 @@ public:
+   void SetAudioStream(int iStream);
+   void SetAVDelay(float fValue = 0.0f);
+   void SetDynamicRangeCompression(long drc);
++  void SetStreamVolume(float volume);
+   void SetMute(bool bOnOff);
+   bool SetPlayerState(const std::string& state);
+   void SetSubtitle(int iStream);
+diff --git a/xbmc/cores/IPlayer.h b/xbmc/cores/IPlayer.h
+index 9b04674c41..c95ae329ff 100644
+--- a/xbmc/cores/IPlayer.h
++++ b/xbmc/cores/IPlayer.h
+@@ -111,6 +111,9 @@ public:
+   virtual void SetMute(bool bOnOff){}
+   virtual void SetVolume(float volume){}
+   virtual void SetDynamicRangeCompression(long drc){}
++  // Volume of this player's audio only (0..1), on top of the master volume
++  // (SetVolume() gets the master level): e.g. a web page's element volume.
++  virtual void SetStreamVolume(float volume) {}
+ 
+   virtual void SetAVDelay(float fValue = 0.0f) {}
+   virtual float GetAVDelay() { return 0.0f; }
+diff --git a/xbmc/cores/VideoPlayer/AudioSinkAE.cpp b/xbmc/cores/VideoPlayer/AudioSinkAE.cpp
+index 7e9fb0a629..1b391dbda4 100644
+--- a/xbmc/cores/VideoPlayer/AudioSinkAE.cpp
++++ b/xbmc/cores/VideoPlayer/AudioSinkAE.cpp
+@@ -57,6 +57,8 @@ bool CAudioSinkAE::Create(const DVDAudioFrame &audioframe, AVCodecID codec, bool
+   );
+   if (!m_pAudioStream)
+     return false;
++  if (m_streamVolume != 1.0f)
++    m_pAudioStream->SetVolume(m_streamVolume);
+ 
+   m_dataFormat = audioframe.format.m_dataFormat;
+   m_sampleRate = audioframe.format.m_sampleRate;
+@@ -171,6 +173,14 @@ void CAudioSinkAE::SetVolume(float volume)
+     m_pAudioStream->SetVolume(volume);
+ }
+ 
++void CAudioSinkAE::SetStreamVolume(float volume)
++{
++  std::unique_lock<CCriticalSection> lock(m_critSection);
++  m_streamVolume = volume;
++  if (m_pAudioStream)
++    m_pAudioStream->SetVolume(volume);
++}
++
+ void CAudioSinkAE::SetDynamicRangeCompression(long drc)
+ {
+   std::unique_lock<CCriticalSection> lock(m_critSection);
+diff --git a/xbmc/cores/VideoPlayer/AudioSinkAE.h b/xbmc/cores/VideoPlayer/AudioSinkAE.h
+index e2aff528aa..b8469404f0 100644
+--- a/xbmc/cores/VideoPlayer/AudioSinkAE.h
++++ b/xbmc/cores/VideoPlayer/AudioSinkAE.h
+@@ -34,6 +34,9 @@ public:
+ 
+   void SetVolume(float fVolume);
+   void SetDynamicRangeCompression(long drc);
++  // Volume of this stream only (0..1), on top of Kodi's master volume; kept
++  // for the streams Create() makes later.
++  void SetStreamVolume(float volume);
+   void Pause();
+   void Resume();
+   bool Create(const DVDAudioFrame &audioframe, AVCodecID codec, bool needresampler);
+@@ -71,6 +74,7 @@ protected:
+   unsigned int m_syncErrorTime;
+   double m_resampleRatio = 0.0; // invalid
+   CCriticalSection m_critSection;
++  float m_streamVolume = 1.0f;
+ 
+   AEDataFormat m_dataFormat;
+   unsigned int m_sampleRate;
+diff --git a/xbmc/cores/VideoPlayer/IVideoPlayer.h b/xbmc/cores/VideoPlayer/IVideoPlayer.h
+index cf30266692..b8109b1528 100644
+--- a/xbmc/cores/VideoPlayer/IVideoPlayer.h
++++ b/xbmc/cores/VideoPlayer/IVideoPlayer.h
+@@ -116,6 +116,7 @@ public:
+   virtual void SetVolume(float fVolume) {}
+   virtual void SetMute(bool bOnOff) {}
+   virtual void SetDynamicRangeCompression(long drc) = 0;
++  virtual void SetStreamVolume(float volume) {}
+   virtual std::string GetPlayerInfo() = 0;
+   virtual int GetAudioChannels() = 0;
+   virtual double GetCurrentPts() = 0;
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.cpp b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+index 5a42065fc9..c37ae76a61 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -581,6 +581,7 @@ void CVideoPlayer::CreatePlayers()
+ 
+   m_VideoPlayerVideo = new CVideoPlayerVideo(&m_clock, &m_overlayContainer, m_messenger, m_renderManager, *m_processInfo);
+   m_VideoPlayerAudio = new CVideoPlayerAudio(&m_clock, m_messenger, *m_processInfo);
++  m_VideoPlayerAudio->SetStreamVolume(m_streamVolume);
+   m_VideoPlayerSubtitle = new CVideoPlayerSubtitle(&m_overlayContainer, *m_processInfo);
+   m_VideoPlayerTeletext = new CDVDTeletextData(*m_processInfo);
+   m_VideoPlayerRadioRDS = new CDVDRadioRDSData(*m_processInfo);
+@@ -668,6 +669,9 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
+ {
+   CLog::Log(LOGINFO, "VideoPlayer::OpenFile: {}", CURL::GetRedacted(file.GetPath()));
+ 
++  // A stream volume belongs to one playback (the player object is reused).
++  SetStreamVolume(1.0f);
++
+   if (IsRunning())
+   {
+     CDVDMsgOpenFile::FileParams params;
+@@ -4995,6 +4999,13 @@ int64_t CVideoPlayer::GetUpdatedTime()
+   return llrint(m_State.time);
+ }
+ 
++void CVideoPlayer::SetStreamVolume(float volume)
++{
++  m_streamVolume = volume;
++  if (m_players_created && m_VideoPlayerAudio)
++    m_VideoPlayerAudio->SetStreamVolume(volume);
++}
++
+ void CVideoPlayer::SetDynamicRangeCompression(long drc)
+ {
+   m_processInfo->GetVideoSettingsLocked().SetVolumeAmplification(static_cast<float>(drc) / 100);
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.h b/xbmc/cores/VideoPlayer/VideoPlayer.h
+index 01cbca0119..858e50672c 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.h
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.h
+@@ -269,6 +269,7 @@ public:
+   float GetCachePercentage() const override;
+ 
+   void SetDynamicRangeCompression(long drc) override;
++  void SetStreamVolume(float volume) override;
+   bool CanPause() const override;
+   void SetAVDelay(float fValue = 0.0f) override;
+   float GetAVDelay() override;
+@@ -488,6 +489,7 @@ protected:
+   XbmcThreads::EndTime<> m_cachingTimer;
+ 
+   std::unique_ptr<CProcessInfo> m_processInfo;
++  std::atomic<float> m_streamVolume{1.0f};
+ 
+   CCurrentStream m_CurrentAudio;
+   CCurrentStream m_CurrentVideo;
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayerAudio.h b/xbmc/cores/VideoPlayer/VideoPlayerAudio.h
+index f550cb8e63..96183842b4 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayerAudio.h
++++ b/xbmc/cores/VideoPlayer/VideoPlayerAudio.h
+@@ -51,6 +51,7 @@ public:
+   void FlushMessages() override { m_messageQueue.Flush(); }
+ 
+   void SetDynamicRangeCompression(long drc) override { m_audioSink.SetDynamicRangeCompression(drc); }
++  void SetStreamVolume(float volume) override { m_audioSink.SetStreamVolume(volume); }
+   float GetDynamicRangeAmplification() const override { return 0.0f; }
+ 
+   std::string GetPlayerInfo() override;
+diff --git a/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp b/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp
+index 3099749093..047a90cef9 100644
+--- a/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp
++++ b/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp
+@@ -61,6 +61,7 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
+   { "Player.Stop",                                  CPlayerOperations::Stop },
+   { "Player.GetAudioDelay",                         CPlayerOperations::GetAudioDelay },
+   { "Player.SetAudioDelay",                         CPlayerOperations::SetAudioDelay },
++  { "Player.SetStreamVolume",                       CPlayerOperations::SetStreamVolume },
+   { "Player.SetSpeed",                              CPlayerOperations::SetSpeed },
+   { "Player.SetTempo",                              CPlayerOperations::SetTempo },
+   { "Player.Seek",                                  CPlayerOperations::Seek },
+diff --git a/xbmc/interfaces/json-rpc/PlayerOperations.cpp b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+index 93c92d892d..0f85089f11 100644
+--- a/xbmc/interfaces/json-rpc/PlayerOperations.cpp
++++ b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+@@ -52,6 +52,7 @@
+ #include "utils/Variant.h"
+ #include "video/VideoDatabase.h"
+ 
++#include <algorithm>
+ #include <map>
+ #include <tuple>
+ 
+@@ -379,6 +380,29 @@ JSONRPC_STATUS CPlayerOperations::GetAudioDelay(const std::string& method,
+   return OK;
+ }
+ 
++JSONRPC_STATUS CPlayerOperations::SetStreamVolume(const std::string& method,
++                                                  ITransportLayer* transport,
++                                                  IClient* client,
++                                                  const CVariant& parameterObject,
++                                                  CVariant& result)
++{
++  switch (GetPlayer(parameterObject["playerid"]))
++  {
++    case Video:
++    case Audio:
++    {
++      const double volume = std::clamp(parameterObject["volume"].asDouble(), 0.0, 1.0);
++      auto& components = CServiceBroker::GetAppComponents();
++      const auto appPlayer = components.GetComponent<CApplicationPlayer>();
++      appPlayer->SetStreamVolume(static_cast<float>(volume));
++      return ACK;
++    }
++    case Picture:
++    default:
++      return FailedToExecute;
++  }
++}
++
+ JSONRPC_STATUS CPlayerOperations::SetAudioDelay(const std::string& method,
+                                                 ITransportLayer* transport,
+                                                 IClient* client,
+diff --git a/xbmc/interfaces/json-rpc/PlayerOperations.h b/xbmc/interfaces/json-rpc/PlayerOperations.h
+index 0a537727ec..70508d6451 100644
+--- a/xbmc/interfaces/json-rpc/PlayerOperations.h
++++ b/xbmc/interfaces/json-rpc/PlayerOperations.h
+@@ -61,6 +61,11 @@ namespace JSONRPC
+                                         IClient* client,
+                                         const CVariant& parameterObject,
+                                         CVariant& result);
++    static JSONRPC_STATUS SetStreamVolume(const std::string& method,
++                                          ITransportLayer* transport,
++                                          IClient* client,
++                                          const CVariant& parameterObject,
++                                          CVariant& result);
+     static JSONRPC_STATUS SetSpeed(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result);
+     static JSONRPC_STATUS SetTempo(const std::string& method,
+                                    ITransportLayer* transport,
+diff --git a/xbmc/interfaces/json-rpc/schema/methods.json b/xbmc/interfaces/json-rpc/schema/methods.json
+index 1be6d3bd74..318afc0884 100644
+--- a/xbmc/interfaces/json-rpc/schema/methods.json
++++ b/xbmc/interfaces/json-rpc/schema/methods.json
+@@ -605,6 +605,17 @@
+       }
+     }
+   },
++  "Player.SetStreamVolume": {
++    "type": "method",
++    "description": "Sets the volume of the player's own audio (0 to 1), on top of the master volume (Application.SetVolume), which it does not change. It stays for the rest of the playback",
++    "transport": "Response",
++    "permission": "ControlPlayback",
++    "params": [
++      { "name": "playerid", "$ref": "Player.Id", "required": true },
++      { "name": "volume", "type": "number", "minimum": 0, "maximum": 1, "required": true }
++    ],
++    "returns": "string"
++  },
+   "Player.SetAudioDelay": {
+     "type": "method",
+     "description": "Set the audio delay for the current playback",
+diff --git a/xbmc/interfaces/json-rpc/schema/version.txt b/xbmc/interfaces/json-rpc/schema/version.txt
+index b1f57cd03f..0e58791dd4 100644
+--- a/xbmc/interfaces/json-rpc/schema/version.txt
++++ b/xbmc/interfaces/json-rpc/schema/version.txt
+@@ -1 +1 @@
+-JSONRPC_VERSION 13.8.0
++JSONRPC_VERSION 13.9.0
+-- 
+2.54.0.windows.1
+

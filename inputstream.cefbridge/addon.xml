@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="inputstream.cefbridge" version="0.1.0" name="CEF browser media bridge" provider-name="KodiWeb">
+  <requires>
+    <import addon="kodi.binary.global.main" version="2.0.2"/>
+    <import addon="kodi.binary.instance.inputstream" version="3.3.0"/>
+  </requires>
+  <extension point="kodi.inputstream" name="cefbridge" extension="" tags="true" listitemprops="" protocols="cefbridge" library_linux="inputstream.cefbridge.so" library_windows="inputstream.cefbridge.dll"/>
+  <extension point="xbmc.addon.metadata">
+    <platform>linux windows-x86_64</platform>
+    <summary lang="en_GB">Plays media handed over by the embedded CEF browser</summary>
+    <description lang="en_GB">Receives demuxed streams from the embedded CEF browser and feeds them to Kodi VideoPlayer.</description>
+    <license>GPL-2.0-or-later</license>
+  </extension>
+</addon>

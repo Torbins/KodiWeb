@@ -1,0 +1,308 @@
+# Kodi Media Center language file
+# Addon Name: Web Browser
+# Addon id: script.cefbrowser
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+
+msgctxt "#32000"
+msgid "Home page"
+msgstr ""
+
+msgctxt "#32001"
+msgid "Default page zoom"
+msgstr ""
+
+msgctxt "#32002"
+msgid "Default version of web sites"
+msgstr ""
+
+msgctxt "#32003"
+msgid "Desktop"
+msgstr ""
+
+msgctxt "#32004"
+msgid "Mobile"
+msgstr ""
+
+msgctxt "#32005"
+msgid "Device scale factor"
+msgstr ""
+
+msgctxt "#32006"
+msgid "Play page video with Kodi"
+msgstr ""
+
+msgctxt "#32007"
+msgid "Show Kodi video inside the page"
+msgstr ""
+
+msgctxt "#32008"
+msgid "Video player controls"
+msgstr ""
+
+msgctxt "#32009"
+msgid "Page's own controls"
+msgstr ""
+
+msgctxt "#32010"
+msgid "Kodi OSD"
+msgstr ""
+
+msgctxt "#32011"
+msgid "Both"
+msgstr ""
+
+msgctxt "#32012"
+msgid "Hide page during fullscreen video"
+msgstr ""
+
+msgctxt "#32013"
+msgid "CEF directory (cefhost and libcef.so)"
+msgstr ""
+
+msgctxt "#32014"
+msgid "Download folder"
+msgstr ""
+
+msgctxt "#32024"
+msgid "Leave empty to use the default download folder. A new download with the same name gets a number."
+msgstr ""
+
+msgctxt "#32020"
+msgid "Zoom of pages on sites you have not zoomed yet. Zoom in or out from the page menu: the browser remembers it for that site."
+msgstr ""
+
+msgctxt "#32021"
+msgid "Version of sites you have not switched yet. Switch between the desktop and mobile version from the page menu: the browser remembers it for that site."
+msgstr ""
+
+msgctxt "#32022"
+msgid "Multiplies the page zoom (browser restart needed). Use 1.0 when Kodi runs at 1080p, 2.0 on 4K screens, so that zoom levels look the same on both."
+msgstr ""
+
+msgctxt "#32023"
+msgid "Saves CPU, but may stall playback."
+msgstr ""
+
+msgctxt "#32100"
+msgid "50%"
+msgstr ""
+
+msgctxt "#32101"
+msgid "67%"
+msgstr ""
+
+msgctxt "#32102"
+msgid "75%"
+msgstr ""
+
+msgctxt "#32103"
+msgid "80%"
+msgstr ""
+
+msgctxt "#32104"
+msgid "90%"
+msgstr ""
+
+msgctxt "#32105"
+msgid "100%"
+msgstr ""
+
+msgctxt "#32106"
+msgid "110%"
+msgstr ""
+
+msgctxt "#32107"
+msgid "125%"
+msgstr ""
+
+msgctxt "#32108"
+msgid "150%"
+msgstr ""
+
+msgctxt "#32109"
+msgid "175%"
+msgstr ""
+
+msgctxt "#32110"
+msgid "200%"
+msgstr ""
+
+msgctxt "#32111"
+msgid "250%"
+msgstr ""
+
+msgctxt "#32112"
+msgid "300%"
+msgstr ""
+
+msgctxt "#32113"
+msgid "400%"
+msgstr ""
+
+msgctxt "#32114"
+msgid "Video codecs shown to pages"
+msgstr ""
+
+msgctxt "#32115"
+msgid "Auto (what the GPU decodes)"
+msgstr ""
+
+msgctxt "#32116"
+msgid "All codecs"
+msgstr ""
+
+msgctxt "#32117"
+msgid "H.264 only"
+msgstr ""
+
+msgctxt "#32119"
+msgid "Compatibility mode sites"
+msgstr ""
+
+msgctxt "#32120"
+msgid "Sites that do not work well with videos played by Kodi, separated by commas (for example netflix.com). Their videos are played by the browser itself, with all the formats it supports, and they get the browser's standard user agent. Applies from the next browser start."
+msgstr ""
+
+msgctxt "#32121"
+msgid "Browser frame transfer"
+msgstr ""
+
+msgctxt "#32122"
+msgid "Auto tries DMA-BUF first and reopens the page using software copy if hardware frames are unavailable. Hardware copy requires DMA-BUF. Software copy uploads browser pixels from shared memory. Applies from the next browser start."
+msgstr ""
+
+msgctxt "#32123"
+msgid "Auto"
+msgstr ""
+
+msgctxt "#32124"
+msgid "Hardware copy"
+msgstr ""
+
+msgctxt "#32125"
+msgid "Software copy"
+msgstr ""
+
+msgctxt "#32118"
+msgid "Sites such as YouTube choose a codec from the ones the browser reports. Auto hides the codecs this GPU cannot decode, so the video is decoded in hardware (with no H.264 in hardware it hides nothing). H.264 only makes YouTube use H.264 (at most 1080p). Applies from the next browser start."
+msgstr ""
+
+msgctxt "#32030"
+msgid "Start screen"
+msgstr ""
+
+msgctxt "#32031"
+msgid "Home page"
+msgstr ""
+
+msgctxt "#32032"
+msgid "Favorites"
+msgstr ""
+
+msgctxt "#32033"
+msgid "What the browser shows when it opens without an address: the home page, your favorite sites to choose from (add them from the page menu: Add to favorites), or the page you were on when you last closed it."
+msgstr ""
+
+msgctxt "#32040"
+msgid "Search engine"
+msgstr ""
+
+msgctxt "#32041"
+msgid "Google"
+msgstr ""
+
+msgctxt "#32042"
+msgid "DuckDuckGo"
+msgstr ""
+
+msgctxt "#32043"
+msgid "Bing"
+msgstr ""
+
+msgctxt "#32044"
+msgid "Brave Search"
+msgstr ""
+
+msgctxt "#32045"
+msgid "Ecosia"
+msgstr ""
+
+msgctxt "#32046"
+msgid "Startpage"
+msgstr ""
+
+msgctxt "#32047"
+msgid "Custom"
+msgstr ""
+
+msgctxt "#32048"
+msgid "Custom search address"
+msgstr ""
+
+msgctxt "#32049"
+msgid "Where words typed into the address box are searched (the box takes addresses and searches). Custom: enter the search address of any site. Applies from the next browser start."
+msgstr ""
+
+msgctxt "#32050"
+msgid "The address of a search, with %s where the words go, for example https://search.example.org/?q=%s. Without %s the words are added at the end."
+msgstr ""
+
+msgctxt "#32034"
+msgid "Last visited page"
+msgstr ""
+
+msgctxt "#32051"
+msgid "Languages of web pages"
+msgstr ""
+
+msgctxt "#32052"
+msgid "The languages sites should use, most wanted first, for example uk, en (sites read them as Accept-Language). Empty: Kodi's language, then English. Applies from the next browser start."
+msgstr ""
+
+msgctxt "#32060"
+msgid "Privacy and security"
+msgstr ""
+
+msgctxt "#32061"
+msgid "Delete cookies"
+msgstr ""
+
+msgctxt "#32062"
+msgid "Deletes the browser's cookies: you are signed out of web sites. Other site data, the cache and favorites stay. Closes the browser if it is open."
+msgstr ""
+
+msgctxt "#32063"
+msgid "Delete all browsing data"
+msgstr ""
+
+msgctxt "#32064"
+msgid "Resets the browser: deletes cookies, sign-ins, saved site data, cache, history, the last visited page and the downloaded DRM module (it is downloaded again when needed). Favorites and these settings stay. Closes the browser if it is open."
+msgstr ""
+
+msgctxt "#32070"
+msgid "Video"
+msgstr ""
+
+msgctxt "#32071"
+msgid "Fonts folder"
+msgstr ""
+
+msgctxt "#32072"
+msgid "A folder with your own fonts for web pages (.ttf, .otf or .ttc files), for example a folder under Downloads, which is shared on the network. Applies from the next browser start."
+msgstr ""
+
+msgctxt "#32073"
+msgid "Certificates folder"
+msgstr ""
+
+msgctxt "#32074"
+msgid "A folder with certificates of your own certificate authorities (.crt, .pem, .cer or .der), for example for HTTPS sites on your home network. The browser trusts the sites they sign. Applies from the next browser start."
+msgstr ""
+
+msgctxt "#32075"
+msgid "Certificates"
+msgstr ""

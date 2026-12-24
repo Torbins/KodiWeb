@@ -1,0 +1,217 @@
+From b6a45790792e0d8d4500d12e8ba7ce90e278ad4d Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Sun, 22 Nov 2026 14:32:04 +0200
+Subject: [PATCH] Add addon window control positioning and windowed Player.Open
+
+Needed by the KodiWeb browser addon to show page video inside the web
+page: the addon moves a videowindow control under the page's <video>
+element (CWindow::SetControlPosition, GUI API 5.16.0), and the browser's
+media bridge starts playback without switching to fullscreen
+(Player.Open option "windowed", JSON-RPC 13.6.0).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ xbmc/addons/interfaces/gui/Window.cpp         | 34 +++++++++++++++++++
+ xbmc/addons/interfaces/gui/Window.h           |  7 ++++
+ .../include/kodi/c-api/gui/window.h           |  8 +++++
+ .../kodi-dev-kit/include/kodi/gui/Window.h    | 15 ++++++++
+ .../kodi-dev-kit/include/kodi/versions.h      |  2 +-
+ xbmc/application/Application.cpp              |  3 ++
+ xbmc/interfaces/json-rpc/PlayerOperations.cpp |  5 ++-
+ xbmc/interfaces/json-rpc/schema/methods.json  |  5 +++
+ xbmc/interfaces/json-rpc/schema/version.txt   |  2 +-
+ 9 files changed, 78 insertions(+), 3 deletions(-)
+
+diff --git a/xbmc/addons/interfaces/gui/Window.cpp b/xbmc/addons/interfaces/gui/Window.cpp
+index b817d443a3..35b7a447eb 100644
+--- a/xbmc/addons/interfaces/gui/Window.cpp
++++ b/xbmc/addons/interfaces/gui/Window.cpp
+@@ -53,6 +53,7 @@ void Interface_GUIWindow::Init(AddonGlobalInterface* addonInterface)
+   addonInterface->toKodi->kodi_gui->window->set_control_label = set_control_label;
+   addonInterface->toKodi->kodi_gui->window->set_control_visible = set_control_visible;
+   addonInterface->toKodi->kodi_gui->window->set_control_selected = set_control_selected;
++  addonInterface->toKodi->kodi_gui->window->set_control_position = set_control_position;
+ 
+   /* Window property functions */
+   addonInterface->toKodi->kodi_gui->window->set_property = set_property;
+@@ -463,6 +464,39 @@ void Interface_GUIWindow::set_control_visible(KODI_HANDLE kodiBase,
+   Interface_GUIGeneral::unlock();
+ }
+ 
++void Interface_GUIWindow::set_control_position(KODI_HANDLE kodiBase,
++                                               KODI_GUI_WINDOW_HANDLE handle,
++                                               int control_id,
++                                               float x,
++                                               float y,
++                                               float width,
++                                               float height)
++{
++  CAddonDll* addon = static_cast<CAddonDll*>(kodiBase);
++  CGUIAddonWindow* pAddonWindow = static_cast<CGUIAddonWindow*>(handle);
++  if (!addon || !pAddonWindow)
++  {
++    CLog::Log(LOGERROR,
++              "Interface_GUIWindow::{} - invalid handler data (kodiBase='{}', handle='{}') on "
++              "addon '{}'",
++              __func__, kodiBase, handle, addon ? addon->ID() : "unknown");
++    return;
++  }
++
++  Interface_GUIGeneral::lock();
++  CGUIControl* control = pAddonWindow->GetControl(control_id);
++  if (control)
++  {
++    control->SetPosition(x, y);
++    control->SetWidth(width);
++    control->SetHeight(height);
++  }
++  Interface_GUIGeneral::unlock();
++  if (!control)
++    CLog::Log(LOGERROR, "Interface_GUIWindow::{}: {} - control {} does not exist in window",
++              __func__, addon->Name(), control_id);
++}
++
+ void Interface_GUIWindow::set_control_selected(KODI_HANDLE kodiBase,
+                                                KODI_GUI_WINDOW_HANDLE handle,
+                                                int control_id,
+diff --git a/xbmc/addons/interfaces/gui/Window.h b/xbmc/addons/interfaces/gui/Window.h
+index 470c21e025..ce72b7b15a 100644
+--- a/xbmc/addons/interfaces/gui/Window.h
++++ b/xbmc/addons/interfaces/gui/Window.h
+@@ -80,6 +80,13 @@ extern "C"
+                                     KODI_GUI_WINDOW_HANDLE handle,
+                                     int control_id,
+                                     bool visible);
++    static void set_control_position(KODI_HANDLE kodiBase,
++                                     KODI_GUI_WINDOW_HANDLE handle,
++                                     int control_id,
++                                     float x,
++                                     float y,
++                                     float width,
++                                     float height);
+     static void set_control_selected(KODI_HANDLE kodiBase,
+                                      KODI_GUI_WINDOW_HANDLE handle,
+                                      int control_id,
+diff --git a/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h b/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h
+index d7181c0538..7dde0b20e6 100644
+--- a/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h
++++ b/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h
+@@ -172,6 +172,14 @@ extern "C"
+     KODI_GUI_CONTROL_HANDLE(*get_control_dummy10)
+     (KODI_HANDLE kodiBase, KODI_GUI_WINDOW_HANDLE handle, int control_id);
+     /* This above used to add new get_control_* functions */
++
++    void (*set_control_position)(KODI_HANDLE kodiBase,
++                                 KODI_GUI_WINDOW_HANDLE handle,
++                                 int control_id,
++                                 float x,
++                                 float y,
++                                 float width,
++                                 float height);
+   } AddonToKodiFuncTable_kodi_gui_window;
+ 
+ #ifdef __cplusplus
+diff --git a/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h b/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h
+index e424c823e3..e85d7ac9d4 100644
+--- a/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h
++++ b/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h
+@@ -248,6 +248,21 @@ public:
+   }
+   //----------------------------------------------------------------------------
+ 
++  //============================================================================
++  /// @ingroup cpp_kodi_gui_windows_window
++  /// @brief Move and resize a control.
++  ///
++  /// @param[in] controlId Control id to change
++  /// @param[in] x, y Position in the window's skin coordinates
++  /// @param[in] width, height Size in the window's skin coordinates
++  ///
++  void SetControlPosition(int controlId, float x, float y, float width, float height)
++  {
++    m_interface->kodi_gui->window->set_control_position(m_interface->kodiBase, m_controlHandle,
++                                                        controlId, x, y, width, height);
++  }
++  //----------------------------------------------------------------------------
++
+   //============================================================================
+   /// @ingroup cpp_kodi_gui_windows_window
+   /// @brief To set the selection on given control id.
+diff --git a/xbmc/addons/kodi-dev-kit/include/kodi/versions.h b/xbmc/addons/kodi-dev-kit/include/kodi/versions.h
+index fc340f3bd8..2e62d943b2 100644
+--- a/xbmc/addons/kodi-dev-kit/include/kodi/versions.h
++++ b/xbmc/addons/kodi-dev-kit/include/kodi/versions.h
+@@ -49,7 +49,7 @@
+ #define ADDON_GLOBAL_VERSION_GENERAL_XML_ID           "kodi.binary.global.general"
+ #define ADDON_GLOBAL_VERSION_GENERAL_DEPENDS          "General.h"
+ 
+-#define ADDON_GLOBAL_VERSION_GUI                      "5.15.0"
++#define ADDON_GLOBAL_VERSION_GUI                      "5.16.0"
+ #define ADDON_GLOBAL_VERSION_GUI_MIN                  "5.15.0"
+ #define ADDON_GLOBAL_VERSION_GUI_XML_ID               "kodi.binary.global.gui"
+ #define ADDON_GLOBAL_VERSION_GUI_DEPENDS              "c-api/gui/input/action_ids.h" \
+diff --git a/xbmc/application/Application.cpp b/xbmc/application/Application.cpp
+index a05ffab954..28a2aa0497 100644
+--- a/xbmc/application/Application.cpp
++++ b/xbmc/application/Application.cpp
+@@ -2561,6 +2561,9 @@ bool CApplication::PlayFile(CFileItem item, const std::string& player, bool bRes
+     options.fullscreen = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->
+         m_fullScreenOnMovieStart && !CMediaSettings::GetInstance().DoesMediaStartWindowed();
+ 
++  if (item.GetProperty("StartWindowed").asBoolean())
++    options.fullscreen = false;
++
+   // stereo streams may have lower quality, i.e. 32bit vs 16 bit
+   options.preferStereo = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoPreferStereoStream &&
+                          CServiceBroker::GetActiveAE()->HasStereoAudioChannelCount();
+diff --git a/xbmc/interfaces/json-rpc/PlayerOperations.cpp b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+index a7a3cbb8bf..cafe6f4412 100644
+--- a/xbmc/interfaces/json-rpc/PlayerOperations.cpp
++++ b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+@@ -794,6 +794,7 @@ JSONRPC_STATUS CPlayerOperations::Open(const std::string &method, ITransportLaye
+   CVariant optionShuffled = options["shuffled"];
+   CVariant optionRepeat = options["repeat"];
+   CVariant optionResume = options["resume"];
++  CVariant optionWindowed = options["windowed"];
+   CVariant optionPlayer = options["playername"];
+ 
+   if (parameterObject["item"].isMember("playlistid"))
+@@ -986,9 +987,11 @@ JSONRPC_STATUS CPlayerOperations::Open(const std::string &method, ITransportLaye
+         // Handle "repeat" option
+         if (!optionRepeat.isNull())
+           list.SetProperty("repeat", static_cast<int>(ParseRepeatState(optionRepeat)));
+-        // Handle "resume" option
++        // Handle "resume" and "windowed" options
+         if (list.Size() == 1)
+         {
++          if (optionWindowed.isBoolean() && optionWindowed.asBoolean())
++            list[0]->SetProperty("StartWindowed", true);
+           if (optionResume.isBoolean() && optionResume.asBoolean())
+             list[0]->SetStartOffset(STARTOFFSET_RESUME);
+           else if (optionResume.isDouble())
+diff --git a/xbmc/interfaces/json-rpc/schema/methods.json b/xbmc/interfaces/json-rpc/schema/methods.json
+index 19be352bb1..acbd601194 100644
+--- a/xbmc/interfaces/json-rpc/schema/methods.json
++++ b/xbmc/interfaces/json-rpc/schema/methods.json
+@@ -353,6 +353,11 @@
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
++          "windowed": {
++            "type": "boolean",
++            "default": false,
++            "description": "Start video playback without switching to fullscreen"
++          },
+           "playername": {
+             "type": [
+               "null",
+diff --git a/xbmc/interfaces/json-rpc/schema/version.txt b/xbmc/interfaces/json-rpc/schema/version.txt
+index 9f814eb2ec..4727db3092 100644
+--- a/xbmc/interfaces/json-rpc/schema/version.txt
++++ b/xbmc/interfaces/json-rpc/schema/version.txt
+@@ -1 +1 @@
+-JSONRPC_VERSION 13.5.0
++JSONRPC_VERSION 13.6.0
+-- 
+2.54.0.windows.1
+

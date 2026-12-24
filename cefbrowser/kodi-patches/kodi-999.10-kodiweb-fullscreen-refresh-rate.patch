@@ -1,0 +1,117 @@
+From 38b37cc4ada0b1374f6012e69645dd2302072a22 Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Sun, 20 Dec 2026 12:31:37 +0200
+Subject: [PATCH] Switch display refresh rate for fullscreen page video on
+ request
+
+Windowed bridge playback never qualifies for the player's own refresh adjustment (windowed opens have fullscreen=false), so 59.94fps video judders on a 165Hz GUI grid. The browser (script.cefbrowser) now sends a refresh-rate notification when its page goes fullscreen/exits; on that, switch to the same-size mode with refresh closest to the playing video's rate (or twice it) and restore the GUI mode on exit. Inline playback (previews, ads) never notifies, so scrolling never switches the display. Respects the adjust-refresh-rate setting.
+---
+ xbmc/interfaces/json-rpc/JSONRPC.cpp | 73 ++++++++++++++++++++++++++++
+ 1 file changed, 73 insertions(+)
+
+diff --git a/xbmc/interfaces/json-rpc/JSONRPC.cpp b/xbmc/interfaces/json-rpc/JSONRPC.cpp
+index 9f44f3883e..e8a28c9c8c 100644
+--- a/xbmc/interfaces/json-rpc/JSONRPC.cpp
++++ b/xbmc/interfaces/json-rpc/JSONRPC.cpp
+@@ -17,6 +17,7 @@
+ #include "addons/IAddon.h"
+ #include "addons/addoninfo/AddonInfo.h"
+ #include "addons/addoninfo/AddonType.h"
++#include "cores/DataCacheCore.h"
+ #include "dbwrappers/DatabaseQuery.h"
+ #include "guilib/GUIComponent.h"
+ #include "guilib/GUIMessage.h"
+@@ -26,11 +27,16 @@
+ #include "interfaces/AnnouncementManager.h"
+ #include "playlists/SmartPlayList.h"
+ #include "settings/AdvancedSettings.h"
++#include "settings/Settings.h"
+ #include "settings/SettingsComponent.h"
+ #include "utils/StringUtils.h"
+ #include "utils/Variant.h"
+ #include "utils/log.h"
++#include "windowing/GraphicContext.h"
++#include "windowing/Resolution.h"
+ 
++#include <cmath>
++#include <mutex>
+ #include <string.h>
+ 
+ using namespace KODI;
+@@ -231,6 +237,73 @@ JSONRPC_STATUS CJSONRPC::NotifyAll(const std::string &method, ITransportLayer *t
+   else
+   {
+     CVariant data = parameterObject["data"];
++    // KodiWeb: the browser (script.cefbrowser) asks for the display refresh
++    // rate to follow the playing page video while the page is fullscreen,
++    // and back to the GUI rate when it exits. Windowed bridge playback
++    // never qualifies for the player's own refresh adjustment (windowed
++    // opens have fullscreen=false), and inline playback (hover previews,
++    // ads) must not switch the display at all, so the browser drives it
++    // here, only on actual fullscreen transitions.
++    if (parameterObject["sender"].asString() == "script.cefbrowser" &&
++        parameterObject["message"].asString() == "refresh-rate")
++    {
++      static std::mutex mutex;
++      static RESOLUTION savedRes = RES_INVALID;
++      std::lock_guard<std::mutex> lock(mutex);
++      CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
++      if (data["fullscreen"].asBoolean())
++      {
++        if (savedRes == RES_INVALID && gfx.IsFullScreenRoot() &&
++            CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
++                CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF)
++        {
++          CDataCacheCore& cache = CServiceBroker::GetDataCacheCore();
++          const float fps = cache.GetVideoFps();
++          if (fps > 0.0f)
++          {
++            // Same screen size, refresh closest to the frame rate (or
++            // twice it): the stock whitelist picker finds no 59.94 Hz
++            // mode on displays that only offer 60.00 Hz at the GUI size.
++            const RESOLUTION_INFO curr = gfx.GetResInfo(gfx.GetVideoResolution());
++            std::vector<RESOLUTION> candidates;
++            gfx.GetAllowedResolutions(candidates);
++            RESOLUTION best = RES_INVALID;
++            float bestDiff = 1.0f; // Hz
++            for (const RESOLUTION res : candidates)
++            {
++              const RESOLUTION_INFO info = gfx.GetResInfo(res);
++              if (info.iScreenWidth != curr.iScreenWidth ||
++                  info.iScreenHeight != curr.iScreenHeight ||
++                  (info.dwFlags & D3DPRESENTFLAG_MODEMASK) !=
++                      (curr.dwFlags & D3DPRESENTFLAG_MODEMASK))
++                continue;
++              const float diff = std::min(std::abs(info.fRefreshRate - fps),
++                                          std::abs(info.fRefreshRate - 2.0f * fps));
++              if (diff < bestDiff)
++              {
++                bestDiff = diff;
++                best = res;
++              }
++            }
++            if (best != RES_INVALID && best != gfx.GetVideoResolution())
++            {
++              savedRes = gfx.GetVideoResolution();
++              gfx.SetVideoResolution(best, false);
++              CLog::Log(LOGINFO,
++                        "KodiWeb: display refresh rate set to {} for fullscreen video ({:.3f} fps)",
++                        gfx.GetResInfo(best).strMode, fps);
++            }
++          }
++        }
++      }
++      else if (savedRes != RES_INVALID)
++      {
++        gfx.SetVideoResolution(savedRes, false);
++        CLog::Log(LOGINFO, "KodiWeb: display refresh rate restored to {}",
++                  gfx.GetResInfo(savedRes).strMode);
++        savedRes = RES_INVALID;
++      }
++    }
+     CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::Other,
+                                                        parameterObject["sender"].asString(),
+                                                        parameterObject["message"].asString(), data);
+-- 
+2.54.0.windows.1
+

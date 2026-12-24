@@ -1,0 +1,432 @@
+From c588211d6926fc13ec1a625a48b1b176ed46926b Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Thu, 3 Dec 2026 23:20:03 +0200
+Subject: [PATCH] Add JSON-RPC System.Get/SetOutputProtection for HDCP on the
+ DRM connector
+
+The browser's Widevine CDM asks the host to enable output protection and
+then queries whether the link is protected. On GBM Kodi owns the DRM
+connector, so Kodi has to set its "Content Protection" property.
+
+System.SetOutputProtection {hdcp} queues the value for Kodi's next atomic
+commit (as a modeset: i915 marks a change as one) and marks the GUI dirty
+so a commit comes soon. It acts only on the connector Kodi drives (the
+Monitor setting, else the first connected one). System.GetOutputProtection
+reads the live value from the kernel and reports that connector and its
+type.
+
+The kernel keeps the property across Kodi restarts and re-enables HDCP by
+itself on an output left at DESIRED. So at DRM init Kodi resets it to
+UNDESIRED on every connector: HDCP only on the output Kodi drives, and only
+when requested.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../json-rpc/JSONServiceDescription.cpp       |  2 +
+ xbmc/interfaces/json-rpc/SystemOperations.cpp | 74 +++++++++++++++++++
+ xbmc/interfaces/json-rpc/SystemOperations.h   |  3 +
+ xbmc/interfaces/json-rpc/schema/methods.json  | 25 +++++++
+ xbmc/interfaces/json-rpc/schema/version.txt   |  2 +-
+ xbmc/windowing/gbm/drm/DRMAtomic.cpp          | 56 +++++++++++++-
+ xbmc/windowing/gbm/drm/DRMAtomic.h            |  9 ++-
+ xbmc/windowing/gbm/drm/DRMUtils.cpp           | 45 +++++++++++
+ xbmc/windowing/gbm/drm/DRMUtils.h             | 20 +++++
+ 9 files changed, 232 insertions(+), 4 deletions(-)
+
+diff --git a/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp b/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp
+index 0ce49b9898..3099749093 100644
+--- a/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp
++++ b/xbmc/interfaces/json-rpc/JSONServiceDescription.cpp
+@@ -209,6 +209,8 @@ JsonRpcMethodMap CJSONServiceDescription::m_methodMaps[] = {
+   { "System.Suspend",                               CSystemOperations::Suspend },
+   { "System.Hibernate",                             CSystemOperations::Hibernate },
+   { "System.Reboot",                                CSystemOperations::Reboot },
++  { "System.GetOutputProtection",                   CSystemOperations::GetOutputProtection },
++  { "System.SetOutputProtection",                   CSystemOperations::SetOutputProtection },
+ 
+ // Input operations
+   { "Input.SendText",                               CInputOperations::SendText },
+diff --git a/xbmc/interfaces/json-rpc/SystemOperations.cpp b/xbmc/interfaces/json-rpc/SystemOperations.cpp
+index b4d508c616..033244c737 100644
+--- a/xbmc/interfaces/json-rpc/SystemOperations.cpp
++++ b/xbmc/interfaces/json-rpc/SystemOperations.cpp
+@@ -14,8 +14,25 @@
+ #include "powermanagement/PowerManager.h"
+ #include "utils/Variant.h"
+ 
++#if defined(HAVE_GBM)
++#include "windowing/gbm/WinSystemGbm.h"
++#include "windowing/gbm/drm/DRMUtils.h"
++#endif
++
+ using namespace JSONRPC;
+ 
++namespace
++{
++#if defined(HAVE_GBM)
++std::shared_ptr<KODI::WINDOWING::GBM::CDRMUtils> GetDrm()
++{
++  auto* winSystem =
++      dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem());
++  return winSystem ? winSystem->GetDrm() : nullptr;
++}
++#endif
++} // namespace
++
+ JSONRPC_STATUS CSystemOperations::GetProperties(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result)
+ {
+   CVariant properties = CVariant(CVariant::VariantTypeObject);
+@@ -84,6 +101,63 @@ JSONRPC_STATUS CSystemOperations::Reboot(const std::string &method, ITransportLa
+     return FailedToExecute;
+ }
+ 
++JSONRPC_STATUS CSystemOperations::GetOutputProtection(const std::string& method,
++                                                      ITransportLayer* transport,
++                                                      IClient* client,
++                                                      const CVariant& parameterObject,
++                                                      CVariant& result)
++{
++  std::string connector;
++  std::string type = "unknown";
++  std::string hdcp = "unsupported";
++#if defined(HAVE_GBM)
++  using KODI::WINDOWING::GBM::CDRMUtils;
++  if (auto drm = GetDrm())
++  {
++    if (auto* drmConnector = drm->GetConnector())
++    {
++      connector = drmConnector->GetName();
++      type = drmConnector->GetType();
++    }
++    switch (drm->GetContentProtection())
++    {
++      case CDRMUtils::ContentProtection::UNDESIRED:
++        hdcp = "undesired";
++        break;
++      case CDRMUtils::ContentProtection::DESIRED:
++        hdcp = "desired";
++        break;
++      case CDRMUtils::ContentProtection::ENABLED:
++        hdcp = "enabled";
++        break;
++      case CDRMUtils::ContentProtection::UNSUPPORTED:
++        break;
++    }
++  }
++#endif
++  result = CVariant(CVariant::VariantTypeObject);
++  result["connector"] = connector;
++  result["type"] = type;
++  result["hdcp"] = hdcp;
++  return OK;
++}
++
++JSONRPC_STATUS CSystemOperations::SetOutputProtection(const std::string& method,
++                                                      ITransportLayer* transport,
++                                                      IClient* client,
++                                                      const CVariant& parameterObject,
++                                                      CVariant& result)
++{
++#if defined(HAVE_GBM)
++  if (auto drm = GetDrm())
++  {
++    if (drm->RequestContentProtection(parameterObject["hdcp"].asBoolean()))
++      return ACK;
++  }
++#endif
++  return FailedToExecute;
++}
++
+ JSONRPC_STATUS CSystemOperations::GetPropertyValue(int permissions, const std::string &property, CVariant &result)
+ {
+   if (property == "canshutdown")
+diff --git a/xbmc/interfaces/json-rpc/SystemOperations.h b/xbmc/interfaces/json-rpc/SystemOperations.h
+index 1bc1ce21bf..0476a76e89 100644
+--- a/xbmc/interfaces/json-rpc/SystemOperations.h
++++ b/xbmc/interfaces/json-rpc/SystemOperations.h
+@@ -25,6 +25,9 @@ namespace JSONRPC
+     static JSONRPC_STATUS Suspend(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result);
+     static JSONRPC_STATUS Hibernate(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result);
+     static JSONRPC_STATUS Reboot(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result);
++
++    static JSONRPC_STATUS GetOutputProtection(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result);
++    static JSONRPC_STATUS SetOutputProtection(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result);
+   private:
+     static JSONRPC_STATUS GetPropertyValue(int permissions, const std::string &property, CVariant &result);
+   };
+diff --git a/xbmc/interfaces/json-rpc/schema/methods.json b/xbmc/interfaces/json-rpc/schema/methods.json
+index b48cdc4126..1be6d3bd74 100644
+--- a/xbmc/interfaces/json-rpc/schema/methods.json
++++ b/xbmc/interfaces/json-rpc/schema/methods.json
+@@ -6309,6 +6309,31 @@
+     "params": [],
+     "returns": "string"
+   },
++  "System.GetOutputProtection": {
++    "type": "method",
++    "description": "Retrieves the video output link and its content protection (HDCP) state",
++    "transport": "Response",
++    "permission": "ReadData",
++    "params": [],
++    "returns": {
++      "type": "object",
++      "properties": {
++        "connector": { "type": "string", "required": true, "description": "e.g. HDMI-A-2, empty if unknown" },
++        "type": { "type": "string", "required": true, "description": "DRM connector type, e.g. HDMI-A, DP, eDP; unknown if not known" },
++        "hdcp": { "type": "string", "required": true, "enum": [ "unsupported", "undesired", "desired", "enabled" ] }
++      }
++    }
++  },
++  "System.SetOutputProtection": {
++    "type": "method",
++    "description": "Requests content protection (HDCP) on the video output link, or turns it off. The link is protected once System.GetOutputProtection reports hdcp enabled",
++    "transport": "Response",
++    "permission": "ControlSystem",
++    "params": [
++      { "name": "hdcp", "type": "boolean", "required": true }
++    ],
++    "returns": "string"
++  },
+   "Input.SendText": {
+     "type": "method",
+     "description": "Send a generic (unicode) text",
+diff --git a/xbmc/interfaces/json-rpc/schema/version.txt b/xbmc/interfaces/json-rpc/schema/version.txt
+index eecf12c86d..b1f57cd03f 100644
+--- a/xbmc/interfaces/json-rpc/schema/version.txt
++++ b/xbmc/interfaces/json-rpc/schema/version.txt
+@@ -1 +1 @@
+-JSONRPC_VERSION 13.7.0
++JSONRPC_VERSION 13.8.0
+diff --git a/xbmc/windowing/gbm/drm/DRMAtomic.cpp b/xbmc/windowing/gbm/drm/DRMAtomic.cpp
+index 70ae92e948..b6f72c428e 100644
+--- a/xbmc/windowing/gbm/drm/DRMAtomic.cpp
++++ b/xbmc/windowing/gbm/drm/DRMAtomic.cpp
+@@ -11,6 +11,7 @@
+ #include "ServiceBroker.h"
+ #include "guilib/GUIComponent.h"
+ #include "guilib/GUIWindowManager.h"
++#include "messaging/ApplicationMessenger.h"
+ #include "settings/Settings.h"
+ #include "settings/SettingsComponent.h"
+ #include "settings/lib/Setting.h"
+@@ -61,10 +62,20 @@ bool CDRMAtomic::SetScalingFilter(CDRMObject* object, const char* name, const ch
+   return true;
+ }
+ 
+-void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer)
++void CDRMAtomic::DrmAtomicCommit(
++    int fb_id, int flags, bool rendered, bool videoLayer, int contentProtection)
+ {
+   uint32_t blob_id;
+ 
++  bool contentProtectionAdded = false;
++  if (contentProtection >= 0)
++  {
++    contentProtectionAdded = AddProperty(m_connector, "Content Protection", contentProtection);
++    CLog::Log(LOGINFO, "CDRMAtomic::{} - content protection (HDCP) {} on {}{}", __FUNCTION__,
++              contentProtection ? "requested" : "turned off", m_connector->GetName(),
++              contentProtectionAdded ? "" : ": failed to add the property");
++  }
++
+   if (flags & DRM_MODE_ATOMIC_ALLOW_MODESET)
+   {
+     if (!AddProperty(m_connector, "CRTC_ID", m_crtc->GetCrtcId()))
+@@ -134,6 +145,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
+               "CDRMAtomic::{} - test commit failed: ({}) - falling back to last successful atomic "
+               "request",
+               __FUNCTION__, strerror(errno));
++    if (contentProtectionAdded)
++      CLog::Log(LOGERROR, "CDRMAtomic::{} - content protection request dropped", __FUNCTION__);
+ 
+     auto oldRequest = m_atomicRequestQueue.front().get();
+     CDRMAtomicRequest::LogAtomicDiff(m_req, oldRequest);
+@@ -178,6 +191,13 @@ void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, boo
+   struct drm_fb *drm_fb = nullptr;
+   uint32_t flags = 0;
+ 
++  // A change of "Content Protection" is a modeset for the kernel (i915 marks
++  // the CRTC's mode changed; without ALLOW_MODESET the commit fails), and it
++  // must not be NONBLOCK. The mode itself stays, so the kernel fastsets.
++  const int contentProtection = m_contentProtectionRequest.exchange(-1);
++  if (contentProtection >= 0)
++    m_need_modeset = true;
++
+   if (rendered)
+   {
+     if (videoLayer)
+@@ -203,7 +223,23 @@ void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, boo
+     CLog::Log(LOGDEBUG, "CDRMAtomic::{} - Execute modeset at next commit", __FUNCTION__);
+   }
+ 
+-  DrmAtomicCommit(!drm_fb ? 0 : drm_fb->fb_id, flags, rendered, videoLayer);
++  DrmAtomicCommit(!drm_fb ? 0 : drm_fb->fb_id, flags, rendered, videoLayer, contentProtection);
++}
++
++bool CDRMAtomic::RequestContentProtection(bool enable)
++{
++  CDRMConnector* connector = m_connector;
++  if (!connector || connector->GetPropertyId("Content Protection") == 0)
++    return false;
++
++  m_contentProtectionRequest = enable ? 1 : 0;
++
++  // Kodi commits only when it renders: make sure a frame comes soon, also on
++  // a still GUI. The callback runs on the application (render) thread.
++  static KODI::MESSAGING::ThreadMessageCallback markDirty{
++      [](void*) { CServiceBroker::GetGUI()->GetWindowManager().MarkDirty(); }, nullptr};
++  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &markDirty);
++  return true;
+ }
+ 
+ bool CDRMAtomic::InitDrm()
+@@ -231,6 +267,22 @@ bool CDRMAtomic::InitDrm()
+     AddProperty(plane.get(), "CRTC_ID", 0);
+   }
+ 
++  // HDCP only where it is requested (RequestContentProtection(), on the output
++  // Kodi drives). The kernel keeps "Content Protection" across Kodi restarts
++  // and turns HDCP back on by itself on an output left at DESIRED, e.g. the
++  // previous monitor after the user picked another one, or after a crash. Start
++  // with it off everywhere; the first commit is a modeset anyway.
++  for (const auto& connector : GetAllConnectors())
++  {
++    const auto state = ReadContentProtection(connector.get());
++    if (state == ContentProtection::DESIRED || state == ContentProtection::ENABLED)
++    {
++      if (AddProperty(connector.get(), "Content Protection", 0))
++        CLog::Log(LOGINFO, "CDRMAtomic::{} - content protection (HDCP) reset on {}",
++                  __FUNCTION__, connector->GetName());
++    }
++  }
++
+   CLog::Log(LOGDEBUG, "CDRMAtomic::{} - initialized atomic DRM", __FUNCTION__);
+ 
+   //! @todo: disabled until upstream kernel changes are merged
+diff --git a/xbmc/windowing/gbm/drm/DRMAtomic.h b/xbmc/windowing/gbm/drm/DRMAtomic.h
+index 6b19657587..9af482deb5 100644
+--- a/xbmc/windowing/gbm/drm/DRMAtomic.h
++++ b/xbmc/windowing/gbm/drm/DRMAtomic.h
+@@ -10,6 +10,7 @@
+ 
+ #include "DRMUtils.h"
+ 
++#include <atomic>
+ #include <cstdint>
+ #include <deque>
+ #include <map>
+@@ -33,11 +34,17 @@ public:
+   bool InitDrm() override;
+   void DestroyDrm() override;
+   bool AddProperty(CDRMObject* object, const char* name, uint64_t value);
++  bool RequestContentProtection(bool enable) override;
+ 
+   bool DisplayHardwareScalingEnabled();
+ 
+ private:
+-  void DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer);
++  void DrmAtomicCommit(
++      int fb_id, int flags, bool rendered, bool videoLayer, int contentProtection = -1);
++
++  // "Content Protection" value for the next commit, -1 for none. Written by
++  // RequestContentProtection() on any thread, taken by FlipPage().
++  std::atomic<int> m_contentProtectionRequest{-1};
+ 
+   bool SetScalingFilter(CDRMObject* object, const char* name, const char* type);
+ 
+diff --git a/xbmc/windowing/gbm/drm/DRMUtils.cpp b/xbmc/windowing/gbm/drm/DRMUtils.cpp
+index 3dd4ee9783..8f0c9833bb 100644
+--- a/xbmc/windowing/gbm/drm/DRMUtils.cpp
++++ b/xbmc/windowing/gbm/drm/DRMUtils.cpp
+@@ -729,6 +729,51 @@ std::vector<std::string> CDRMUtils::GetConnectedConnectorNames()
+   return connectorNames;
+ }
+ 
++CDRMUtils::ContentProtection CDRMUtils::GetContentProtection() const
++{
++  return ReadContentProtection(m_connector);
++}
++
++CDRMUtils::ContentProtection CDRMUtils::ReadContentProtection(const CDRMConnector* connector) const
++{
++  if (!connector)
++    return ContentProtection::UNSUPPORTED;
++
++  const uint32_t propertyId = connector->GetPropertyId("Content Protection");
++  if (propertyId == 0)
++    return ContentProtection::UNSUPPORTED;
++
++  // Kodi's cached copy is from init; the kernel changes the value by itself
++  // (DESIRED -> ENABLED after the handshake, back to DESIRED on link loss).
++  drmModeObjectPropertiesPtr props =
++      drmModeObjectGetProperties(m_fd, connector->GetId(), DRM_MODE_OBJECT_CONNECTOR);
++  if (!props)
++    return ContentProtection::UNSUPPORTED;
++
++  auto result = ContentProtection::UNSUPPORTED;
++  for (uint32_t i = 0; i < props->count_props; i++)
++  {
++    if (props->props[i] != propertyId)
++      continue;
++    // DRM_MODE_CONTENT_PROTECTION_UNDESIRED / _DESIRED / _ENABLED
++    switch (props->prop_values[i])
++    {
++      case 0:
++        result = ContentProtection::UNDESIRED;
++        break;
++      case 1:
++        result = ContentProtection::DESIRED;
++        break;
++      case 2:
++        result = ContentProtection::ENABLED;
++        break;
++    }
++    break;
++  }
++  drmModeFreeObjectProperties(props);
++  return result;
++}
++
+ uint32_t CDRMUtils::FourCCWithAlpha(uint32_t fourcc)
+ {
+   return (fourcc & 0xFFFFFF00) | static_cast<uint32_t>('A');
+diff --git a/xbmc/windowing/gbm/drm/DRMUtils.h b/xbmc/windowing/gbm/drm/DRMUtils.h
+index f92f716fc4..620274e641 100644
+--- a/xbmc/windowing/gbm/drm/DRMUtils.h
++++ b/xbmc/windowing/gbm/drm/DRMUtils.h
+@@ -56,6 +56,19 @@ public:
+ 
+   std::vector<std::string> GetConnectedConnectorNames();
+ 
++  // The connector's "Content Protection" (HDCP) property, read from the kernel.
++  enum class ContentProtection
++  {
++    UNSUPPORTED, // no such property: the driver cannot do HDCP on this output
++    UNDESIRED,
++    DESIRED, // requested, the link is not (yet) protected
++    ENABLED, // the link is protected
++  };
++  ContentProtection GetContentProtection() const; // of the connector Kodi drives
++  // Asks for HDCP on the connector (or turns it off) at the next commit. Safe
++  // from any thread. False if the output cannot do HDCP.
++  virtual bool RequestContentProtection(bool enable) { return false; }
++
+   virtual RESOLUTION_INFO GetCurrentMode();
+   virtual std::vector<RESOLUTION_INFO> GetModes();
+   virtual bool SetMode(const RESOLUTION_INFO& res);
+@@ -74,6 +87,13 @@ protected:
+   bool OpenDrm(bool needConnector);
+   drm_fb* DrmFbGetFromBo(struct gbm_bo *bo);
+ 
++  ContentProtection ReadContentProtection(const CDRMConnector* connector) const;
++  // All connectors of the device, connected or not; Kodi drives m_connector.
++  const std::vector<std::unique_ptr<CDRMConnector>>& GetAllConnectors() const
++  {
++    return m_connectors;
++  }
++
+   int m_fd;
+   CDRMConnector* m_connector{nullptr};
+   CDRMEncoder* m_encoder{nullptr};
+-- 
+2.54.0.windows.1
+

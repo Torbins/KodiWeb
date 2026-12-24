@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="script.cefbrowser" version="0.1.0" name="Web Browser" provider-name="KodiWeb">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+    <import addon="kodi.binary.global.main" version="2.0.2"/>
+    <import addon="kodi.binary.global.general" version="1.0.5"/>
+    <import addon="kodi.binary.global.gui" version="5.17.0"/>
+    <import addon="kodi.binary.global.filesystem" version="1.1.9"/>
+    <import addon="kodi.binary.global.audioengine" version="1.1.1"/>
+    <import addon="kodi.binary.instance.vfs" version="3.0.1"/>
+    <import addon="inputstream.cefbridge" version="0.1.0" optional="true"/>
+  </requires>
+  <!-- Native part (must be the first extension: its library is the addon's): Kodi loads VFS addons at startup; default.py opens the
+       browser by listing cefbrowser://open/?url=... -->
+  <extension point="kodi.vfs" protocols="cefbrowser" extensions="" files="false" filedirectories="false"
+             directories="true" library_linux="script.cefbrowser.so" library_windows="script.cefbrowser.dll"/>
+  <extension point="xbmc.python.script" library="default.py">
+    <provides>executable</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <platform>linux windows-x86_64</platform>
+    <summary lang="en_GB">Web browser (Chromium Embedded Framework) inside Kodi</summary>
+    <description lang="en_GB">Browse the web in Kodi using Chromium Embedded Framework. Supported page video can play through Kodi while staying inside the page.</description>
+    <license>GPL-2.0-or-later</license>
+    <assets>
+      <icon>resources/icon.png</icon>
+    </assets>
+  </extension>
+</addon>

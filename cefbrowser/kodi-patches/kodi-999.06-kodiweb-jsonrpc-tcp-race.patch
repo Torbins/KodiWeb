@@ -1,0 +1,200 @@
+From e60d33e2e342625ea6332ad059ba507e9436968e Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Sat, 28 Nov 2026 18:17:47 +0200
+Subject: [PATCH] Fix the JSON-RPC TCP server's connection list race
+
+The server thread adds, replaces and deletes CTCPClient objects in
+m_connections while the announcement thread iterates over the same
+vector in Announce() with no lock. A client that disconnects while an
+announcement goes out (for example one that sends JSONRPC.NotifyAll and
+hangs up at once) is freed or the vector reallocated under the loop, and
+Kodi segfaults in CTCPServer::Announce.
+
+Keep the clients in shared pointers, change the vector only under a new
+lock, and let Announce() send to a copy taken under that lock. A client
+dropped meanwhile stays alive until the send is done; its socket is
+marked invalid, so the send is skipped. CTCPClient::Send() now stops on
+a send error instead of wrapping its unsigned byte count, and uses
+MSG_NOSIGNAL.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ xbmc/network/TCPServer.cpp | 66 +++++++++++++++++++++++++++-----------
+ xbmc/network/TCPServer.h   |  8 ++++-
+ 2 files changed, 55 insertions(+), 19 deletions(-)
+
+diff --git a/xbmc/network/TCPServer.cpp b/xbmc/network/TCPServer.cpp
+index 75334245b4..95cffd81a3 100644
+--- a/xbmc/network/TCPServer.cpp
++++ b/xbmc/network/TCPServer.cpp
+@@ -18,6 +18,7 @@
+ #include "utils/log.h"
+ #include "websocket/WebSocketManager.h"
+ 
++#include <cerrno>
+ #include <mutex>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -26,6 +27,10 @@
+ #include <memory.h>
+ #include <netinet/in.h>
+ 
++#ifndef MSG_NOSIGNAL
++#define MSG_NOSIGNAL 0
++#endif
++
+ using namespace std::chrono_literals;
+ 
+ #if defined(TARGET_WINDOWS) || defined(HAVE_LIBBLUETOOTH)
+@@ -160,10 +165,16 @@ void CTCPServer::Process()
+               if (websocket != NULL)
+               {
+                 // Replace the CTCPClient with a CWebSocketClient
+-                CWebSocketClient *websocketClient = new CWebSocketClient(websocket, *(m_connections[i]));
+-                delete m_connections[i];
+-                m_connections.erase(m_connections.begin() + i);
+-                m_connections.insert(m_connections.begin() + i, websocketClient);
++                auto websocketClient =
++                    std::make_shared<CWebSocketClient>(websocket, *(m_connections[i]));
++                {
++                  // An announcement still holding the plain client must not
++                  // write unframed JSON into the websocket.
++                  std::unique_lock<CCriticalSection> clientLock(m_connections[i]->m_critSection);
++                  m_connections[i]->m_socket = INVALID_SOCKET;
++                }
++                std::unique_lock<CCriticalSection> lock(m_connectionsLock);
++                m_connections[i] = websocketClient;
+               }
+             }
+ 
+@@ -179,7 +190,7 @@ void CTCPServer::Process()
+           {
+             CLog::Log(LOGINFO, "JSONRPC Server: Disconnection detected");
+             m_connections[i]->Disconnect();
+-            delete m_connections[i];
++            std::unique_lock<CCriticalSection> lock(m_connectionsLock);
+             m_connections.erase(m_connections.begin() + i);
+           }
+         }
+@@ -190,7 +201,7 @@ void CTCPServer::Process()
+         if (FD_ISSET(it, &rfds))
+         {
+           CLog::Log(LOGDEBUG, "JSONRPC Server: New connection detected");
+-          CTCPClient *newconnection = new CTCPClient();
++          auto newconnection = std::make_shared<CTCPClient>();
+           newconnection->m_socket =
+               accept(it, (sockaddr*)&newconnection->m_cliaddr, &newconnection->m_addrlen);
+ 
+@@ -207,6 +218,7 @@ void CTCPServer::Process()
+           else
+           {
+             CLog::Log(LOGINFO, "JSONRPC Server: New connection added");
++            std::unique_lock<CCriticalSection> lock(m_connectionsLock);
+             m_connections.push_back(newconnection);
+           }
+         }
+@@ -237,20 +249,31 @@ void CTCPServer::Announce(ANNOUNCEMENT::AnnouncementFlag flag,
+                           const std::string& message,
+                           const CVariant& data)
+ {
+-  if (m_connections.empty())
++  // The server thread adds and removes connections while this runs on the
++  // announcement thread: send to a snapshot that keeps the clients alive.
++  std::vector<std::shared_ptr<CTCPClient>> connections;
++  {
++    std::unique_lock<CCriticalSection> lock(m_connectionsLock);
++    connections = m_connections;
++  }
++  if (connections.empty())
+     return;
+ 
+   std::string str = IJSONRPCAnnouncer::AnnouncementToJSONRPC(flag, sender, message, data, CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_jsonOutputCompact);
+ 
+-  for (unsigned int i = 0; i < m_connections.size(); i++)
++  for (const auto& connection : connections)
+   {
+     {
+-      std::unique_lock<CCriticalSection> lock(m_connections[i]->m_critSection);
+-      if ((m_connections[i]->GetAnnouncementFlags() & flag) == 0)
++      std::unique_lock<CCriticalSection> lock(connection->m_critSection);
++      // Disconnected meanwhile: its socket number may already belong to
++      // another file.
++      if (connection->m_socket == INVALID_SOCKET)
++        continue;
++      if ((connection->GetAnnouncementFlags() & flag) == 0)
+         continue;
+     }
+ 
+-    m_connections[i]->Send(str.c_str(), str.size());
++    connection->Send(str.c_str(), str.size());
+   }
+ }
+ 
+@@ -480,12 +503,12 @@ bool CTCPServer::InitializeTCP()
+ void CTCPServer::Deinitialize()
+ {
+   for (unsigned int i = 0; i < m_connections.size(); i++)
+-  {
+     m_connections[i]->Disconnect();
+-    delete m_connections[i];
+-  }
+ 
+-  m_connections.clear();
++  {
++    std::unique_lock<CCriticalSection> lock(m_connectionsLock);
++    m_connections.clear();
++  }
+ 
+   for (unsigned int i = 0; i < m_servers.size(); i++)
+     closesocket(m_servers[i]);
+@@ -544,11 +567,18 @@ bool CTCPServer::CTCPClient::SetAnnouncementFlags(int flags)
+ void CTCPServer::CTCPClient::Send(const char *data, unsigned int size)
+ {
+   unsigned int sent = 0;
+-  do
++  while (sent < size)
+   {
+     std::unique_lock<CCriticalSection> lock(m_critSection);
+-    sent += send(m_socket, data + sent, size - sent, 0);
+-  } while (sent < size);
++    if (m_socket == INVALID_SOCKET)
++      return;
++    const ssize_t n = send(m_socket, data + sent, size - sent, MSG_NOSIGNAL);
++    if (n < 0 && errno == EINTR)
++      continue;
++    if (n <= 0)
++      return;  // the peer is gone; the server thread drops the connection
++    sent += static_cast<unsigned int>(n);
++  }
+ }
+ 
+ void CTCPServer::CTCPClient::PushBuffer(CTCPServer *host, const char *buffer, int length)
+diff --git a/xbmc/network/TCPServer.h b/xbmc/network/TCPServer.h
+index cf981941ac..515820f233 100644
+--- a/xbmc/network/TCPServer.h
++++ b/xbmc/network/TCPServer.h
+@@ -15,6 +15,7 @@
+ #include "threads/Thread.h"
+ #include "websocket/WebSocket.h"
+ 
++#include <memory>
+ #include <vector>
+ 
+ #include <sys/socket.h>
+@@ -107,7 +108,12 @@ namespace JSONRPC
+       std::string m_buffer;
+     };
+ 
+-    std::vector<CTCPClient*> m_connections;
++    // Changed only by the server thread (Process(), Initialize(), Deinitialize()),
++    // under m_connectionsLock. Announce() runs on the announcement thread and
++    // sends to a copy taken under the lock; the shared pointers keep a client
++    // that the server thread drops meanwhile alive until that send is done.
++    std::vector<std::shared_ptr<CTCPClient>> m_connections;
++    CCriticalSection m_connectionsLock;
+     std::vector<SOCKET> m_servers;
+     int m_port;
+     bool m_nonlocal;
+-- 
+2.54.0.windows.1
+

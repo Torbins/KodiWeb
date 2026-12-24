@@ -1,0 +1,129 @@
+From 8aca9bd664fa2e4808d76e3e9a9ef4e35b925513 Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Fri, 4 Dec 2026 21:35:37 +0200
+Subject: [PATCH] Add an optional mouse jitter filter to the libinput pointer
+
+Settings > System > Input > "Filter mouse jitter" (input.mousejitterfilter,
+GBM only). When on, the libinput pointer drops motion of less than a pixel
+per event, as Kodi did before sub-pixel motion was kept: the pointer of an
+air mouse no longer drifts while held still. Off by default.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../resource.language.en_gb/resources/strings.po   | 12 ++++++++++++
+ system/settings/settings.xml                       | 11 +++++++++++
+ xbmc/platform/linux/input/LibInputPointer.cpp      | 14 ++++++++++++--
+ xbmc/settings/SettingConditions.cpp                |  3 +++
+ xbmc/settings/Settings.h                           |  1 +
+ 5 files changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/addons/resource.language.en_gb/resources/strings.po b/addons/resource.language.en_gb/resources/strings.po
+index 98eb7f64b7..7a3f305bab 100644
+--- a/addons/resource.language.en_gb/resources/strings.po
++++ b/addons/resource.language.en_gb/resources/strings.po
+@@ -23841,6 +23841,18 @@ msgctxt "#39201"
+ msgid "HDR10+"
+ msgstr ""
+ 
++#. Label of setting "System -> Input -> Filter mouse jitter"
++#: system/settings/settings.xml
++msgctxt "#39202"
++msgid "Filter mouse jitter"
++msgstr ""
++
++#. Help text of setting "System -> Input -> Filter mouse jitter"
++#: system/settings/settings.xml
++msgctxt "#39203"
++msgid "Ignore mouse movements smaller than a pixel. Turn this on if the pointer of an air mouse (remote with a motion sensor) drifts while you hold it still. Slow movements of a regular mouse may then not move the pointer."
++msgstr ""
++
+ # 40000 to 40800 are reserved for Video Versions feature
+ 
+ #. Generic video versions label (plural)
+diff --git a/system/settings/settings.xml b/system/settings/settings.xml
+index 791e129c80..6618511f8e 100755
+--- a/system/settings/settings.xml
++++ b/system/settings/settings.xml
+@@ -3408,6 +3408,17 @@
+           <control type="toggle" />
+           <default>true</default>
+         </setting>
++        <setting id="input.mousejitterfilter" type="boolean" parent="input.enablemouse" label="39202" help="39203">
++          <requirement>have_gbm</requirement>
++          <level>1</level>
++          <default>false</default>
++          <dependencies>
++            <dependency type="enable">
++              <condition setting="input.enablemouse" operator="is">true</condition>
++            </dependency>
++          </dependencies>
++          <control type="toggle" />
++        </setting>
+         <setting id="input.enablejoystick" type="boolean" label="35100" help="36378">
+           <level>2</level>
+           <control type="toggle" />
+diff --git a/xbmc/platform/linux/input/LibInputPointer.cpp b/xbmc/platform/linux/input/LibInputPointer.cpp
+index d2e19534d3..1066162f87 100644
+--- a/xbmc/platform/linux/input/LibInputPointer.cpp
++++ b/xbmc/platform/linux/input/LibInputPointer.cpp
+@@ -11,6 +11,8 @@
+ #include "ServiceBroker.h"
+ #include "application/AppInboundProtocol.h"
+ #include "input/mouse/MouseStat.h"
++#include "settings/Settings.h"
++#include "settings/SettingsComponent.h"
+ #include "utils/log.h"
+ #include "windowing/GraphicContext.h"
+ 
+@@ -74,12 +76,20 @@ void CLibInputPointer::ProcessMotion(libinput_event_pointer *e)
+   // Deltas are fractional: slow movements (pointer acceleration below 1, high
+   // resolution mice) give less than a pixel per event. Keep the remainder, or
+   // that motion is lost and the pointer does not move at all.
++  // The jitter filter drops the remainder instead: each movement of less than a
++  // pixel is ignored, which stops the pointer of an air mouse from drifting
++  // while it is held still (its sensor reports small movements all the time).
++  const auto settingsComponent = CServiceBroker::GetSettingsComponent();
++  const auto settings = settingsComponent ? settingsComponent->GetSettings() : nullptr;
++  const bool filter = settings && settings->GetBool(CSettings::SETTING_INPUT_MOUSEJITTERFILTER);
++  if (filter)
++    m_remainderX = m_remainderY = 0;
+   const double dx = libinput_event_pointer_get_dx(e) + m_remainderX;
+   const double dy = libinput_event_pointer_get_dy(e) + m_remainderY;
+   const int ix = static_cast<int>(dx);
+   const int iy = static_cast<int>(dy);
+-  m_remainderX = dx - ix;
+-  m_remainderY = dy - iy;
++  m_remainderX = filter ? 0 : dx - ix;
++  m_remainderY = filter ? 0 : dy - iy;
+   if (ix == 0 && iy == 0)
+     return;
+ 
+diff --git a/xbmc/settings/SettingConditions.cpp b/xbmc/settings/SettingConditions.cpp
+index 1f11a4995e..2ed61d2304 100644
+--- a/xbmc/settings/SettingConditions.cpp
++++ b/xbmc/settings/SettingConditions.cpp
+@@ -411,6 +411,9 @@ void CSettingConditions::Initialize()
+ #ifdef HAVE_LIBVA
+   m_simpleConditions.emplace("have_libva");
+ #endif
++#ifdef HAVE_GBM
++  m_simpleConditions.emplace("have_gbm");
++#endif
+ #ifdef HAVE_LIBVDPAU
+   m_simpleConditions.emplace("have_libvdpau");
+ #endif
+diff --git a/xbmc/settings/Settings.h b/xbmc/settings/Settings.h
+index bfc5e6072c..ae88c837ed 100644
+--- a/xbmc/settings/Settings.h
++++ b/xbmc/settings/Settings.h
+@@ -409,6 +409,7 @@ public:
+   static constexpr auto SETTING_INPUT_PERIPHERALS = "input.peripherals";
+   static constexpr auto SETTING_INPUT_PERIPHERALLIBRARIES = "input.peripherallibraries";
+   static constexpr auto SETTING_INPUT_ENABLEMOUSE = "input.enablemouse";
++  static constexpr auto SETTING_INPUT_MOUSEJITTERFILTER = "input.mousejitterfilter";
+   static constexpr auto SETTING_INPUT_ASKNEWCONTROLLERS = "input.asknewcontrollers";
+   static constexpr auto SETTING_INPUT_CONTROLLERCONFIG = "input.controllerconfig";
+   static constexpr auto SETTING_INPUT_RUMBLENOTIFY = "input.rumblenotify";
+-- 
+2.54.0.windows.1
+

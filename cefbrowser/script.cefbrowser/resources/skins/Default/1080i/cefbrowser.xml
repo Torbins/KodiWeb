@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+  <controls>
+    <!-- Page video (played by Kodi): moved by the addon under the page's <video>
+         element, which is a transparent hole in the page -->
+    <control type="videowindow" id="200">
+      <left>0</left>
+      <top>0</top>
+      <width>1920</width>
+      <height>1080</height>
+    </control>
+    <!-- The page: frames from cefhost, drawn by the addon -->
+    <control type="renderaddon" id="100">
+      <left>0</left>
+      <top>0</top>
+      <width>1920</width>
+      <height>1080</height>
+    </control>
+    <!-- Kodi player OSD for the page's main video (setting "Video player controls") -->
+    <control type="group">
+      <visible>String.IsEqual(Window.Property(kodiui),true) + String.IsEqual(Window.Property(hasvideo),true) + [String.IsEqual(Window.Property(osd),true) | String.IsEqual(Window.Property(paused),true)]</visible>
+      <animation effect="fade" time="200">VisibleChange</animation>
+      <control type="image">
+        <left>0</left>
+        <top>880</top>
+        <width>1920</width>
+        <height>200</height>
+        <texture colordiffuse="CC000000">white.png</texture>
+      </control>
+      <control type="label">
+        <left>60</left>
+        <top>905</top>
+        <width>1400</width>
+        <height>50</height>
+        <font>font13</font>
+        <textcolor>FFFFFFFF</textcolor>
+        <label>$INFO[Window.Property(title)]</label>
+      </control>
+      <control type="label">
+        <left>60</left>
+        <top>950</top>
+        <width>600</width>
+        <height>40</height>
+        <font>font12</font>
+        <textcolor>FF80C0FF</textcolor>
+        <label>$INFO[Window.Property(mediastate)]</label>
+      </control>
+      <control type="label">
+        <right>60</right>
+        <top>950</top>
+        <width>600</width>
+        <height>40</height>
+        <align>right</align>
+        <font>font12</font>
+        <textcolor>FFFFFFFF</textcolor>
+        <label>$INFO[Window.Property(mediatime)]</label>
+      </control>
+      <control type="image">
+        <left>60</left>
+        <top>1000</top>
+        <width>1800</width>
+        <height>8</height>
+        <texture colordiffuse="55FFFFFF">white.png</texture>
+      </control>
+      <!-- progress fill: width set by the addon -->
+      <control type="image" id="301">
+        <left>60</left>
+        <top>1000</top>
+        <width>1</width>
+        <height>8</height>
+        <texture colordiffuse="FF12A0FF">white.png</texture>
+      </control>
+      <control type="label">
+        <right>60</right>
+        <top>1020</top>
+        <width>1400</width>
+        <height>34</height>
+        <align>right</align>
+        <font>font10</font>
+        <textcolor>FF999999</textcolor>
+        <label>Play/Pause · Rewind/Forward: seek 10 s · Fullscreen key</label>
+      </control>
+    </control>
+    <!-- Title / address bar while loading or after navigation -->
+    <control type="group">
+      <visible>String.IsEqual(Window.Property(showbar),true) | String.IsEqual(Window.Property(loading),true)</visible>
+      <animation effect="fade" time="200">VisibleChange</animation>
+      <control type="image">
+        <left>0</left>
+        <top>0</top>
+        <width>1920</width>
+        <height>84</height>
+        <texture colordiffuse="DD101418">white.png</texture>
+      </control>
+      <control type="label">
+        <left>30</left>
+        <top>4</top>
+        <width>1600</width>
+        <height>44</height>
+        <font>font13</font>
+        <textcolor>FFFFFFFF</textcolor>
+        <label>$INFO[Window.Property(title)]</label>
+      </control>
+      <control type="label">
+        <left>30</left>
+        <top>44</top>
+        <width>1600</width>
+        <height>34</height>
+        <font>font12</font>
+        <textcolor>FFAAAAAA</textcolor>
+        <label>$INFO[Window.Property(url)]</label>
+      </control>
+      <control type="label">
+        <right>30</right>
+        <top>4</top>
+        <width>240</width>
+        <height>44</height>
+        <align>right</align>
+        <font>font12</font>
+        <textcolor>FF80C0FF</textcolor>
+        <label>Loading…</label>
+        <visible>String.IsEqual(Window.Property(loading),true)</visible>
+      </control>
+      <control type="label">
+        <right>30</right>
+        <top>44</top>
+        <width>500</width>
+        <height>34</height>
+        <align>right</align>
+        <font>font12</font>
+        <textcolor>FF888888</textcolor>
+        <label>Menu: options · Back: previous page</label>
+      </control>
+    </control>
+  </controls>
+</window>

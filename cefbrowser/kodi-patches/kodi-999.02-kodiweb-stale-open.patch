@@ -1,0 +1,98 @@
+From f406d957a2eaeb4298b4548ac8d500ed2f47e06d Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Sun, 22 Nov 2026 23:06:29 +0200
+Subject: [PATCH] Add Player.Open option "requirepath" to drop stale requests
+
+Player.Open only queues TMSG_MEDIA_PLAY; if the GUI thread is busy the
+request can run long after the caller gave up. With "requirepath", the
+queued request is dropped silently when that local path no longer exists,
+instead of stopping current playback and showing "Playback failed".
+The KodiWeb media bridge passes its unix socket path (JSON-RPC 13.7.0).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ xbmc/PlayListPlayer.cpp                       | 14 ++++++++++++++
+ xbmc/interfaces/json-rpc/PlayerOperations.cpp |  3 +++
+ xbmc/interfaces/json-rpc/schema/methods.json  |  5 +++++
+ xbmc/interfaces/json-rpc/schema/version.txt   |  2 +-
+ 4 files changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/xbmc/PlayListPlayer.cpp b/xbmc/PlayListPlayer.cpp
+index 950a0cd97d..cab4e1a0a5 100644
+--- a/xbmc/PlayListPlayer.cpp
++++ b/xbmc/PlayListPlayer.cpp
+@@ -18,6 +18,7 @@
+ #include "application/ApplicationPlayer.h"
+ #include "application/ApplicationPowerHandling.h"
+ #include "dialogs/GUIDialogKaiToast.h"
++#include "filesystem/File.h"
+ #include "filesystem/PluginDirectory.h"
+ #include "filesystem/VideoDatabaseFile.h"
+ #include "guilib/GUIComponent.h"
+@@ -944,6 +945,19 @@ void PLAYLIST::CPlayListPlayer::OnApplicationMessage(KODI::MESSAGING::ThreadMess
+     {
+       CFileItemList *list = static_cast<CFileItemList*>(pMsg->lpVoid);
+ 
++      // A request that waited in the queue may be stale (e.g. Player.Open with
++      // "requirepath" whose source went away meanwhile): drop it before it
++      // stops the current playback or shows a playback error.
++      if (list->Size() == 1 && (*list)[0]->HasProperty("RequirePath") &&
++          !XFILE::CFile::Exists((*list)[0]->GetProperty("RequirePath").asString()))
++      {
++        CLog::Log(LOGINFO, "PlayListPlayer: dropping stale play request for {}, {} is gone",
++                  CURL::GetRedacted((*list)[0]->GetPath()),
++                  (*list)[0]->GetProperty("RequirePath").asString());
++        delete list;
++        return;
++      }
++
+       if (list->Size() > 0)
+       {
+         Id playlistId = TYPE_MUSIC;
+diff --git a/xbmc/interfaces/json-rpc/PlayerOperations.cpp b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+index cafe6f4412..93c92d892d 100644
+--- a/xbmc/interfaces/json-rpc/PlayerOperations.cpp
++++ b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+@@ -795,6 +795,7 @@ JSONRPC_STATUS CPlayerOperations::Open(const std::string &method, ITransportLaye
+   CVariant optionRepeat = options["repeat"];
+   CVariant optionResume = options["resume"];
+   CVariant optionWindowed = options["windowed"];
++  CVariant optionRequirePath = options["requirepath"];
+   CVariant optionPlayer = options["playername"];
+ 
+   if (parameterObject["item"].isMember("playlistid"))
+@@ -992,6 +993,8 @@ JSONRPC_STATUS CPlayerOperations::Open(const std::string &method, ITransportLaye
+         {
+           if (optionWindowed.isBoolean() && optionWindowed.asBoolean())
+             list[0]->SetProperty("StartWindowed", true);
++          if (optionRequirePath.isString() && !optionRequirePath.asString().empty())
++            list[0]->SetProperty("RequirePath", optionRequirePath);
+           if (optionResume.isBoolean() && optionResume.asBoolean())
+             list[0]->SetStartOffset(STARTOFFSET_RESUME);
+           else if (optionResume.isDouble())
+diff --git a/xbmc/interfaces/json-rpc/schema/methods.json b/xbmc/interfaces/json-rpc/schema/methods.json
+index acbd601194..b48cdc4126 100644
+--- a/xbmc/interfaces/json-rpc/schema/methods.json
++++ b/xbmc/interfaces/json-rpc/schema/methods.json
+@@ -358,6 +358,11 @@
+             "default": false,
+             "description": "Start video playback without switching to fullscreen"
+           },
++          "requirepath": {
++            "type": "string",
++            "default": "",
++            "description": "Local path that must still exist when the request is processed; otherwise the request is dropped without stopping current playback"
++          },
+           "playername": {
+             "type": [
+               "null",
+diff --git a/xbmc/interfaces/json-rpc/schema/version.txt b/xbmc/interfaces/json-rpc/schema/version.txt
+index 4727db3092..eecf12c86d 100644
+--- a/xbmc/interfaces/json-rpc/schema/version.txt
++++ b/xbmc/interfaces/json-rpc/schema/version.txt
+@@ -1 +1 @@
+-JSONRPC_VERSION 13.6.0
++JSONRPC_VERSION 13.7.0
+-- 
+2.54.0.windows.1
+

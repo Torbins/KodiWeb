@@ -1,0 +1,61 @@
+From ac4267c095fbe22379e8c641ecba185db4e4565a Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Mon, 23 Nov 2026 10:17:06 +0200
+Subject: [PATCH] Keep sub-pixel mouse motion in the libinput pointer
+
+libinput reports fractional pointer deltas. Kodi truncated each one to an
+int, so movements of less than a pixel per event were lost: a slowly moved
+mouse (pointer acceleration below 1) or a high resolution mouse did not
+move the pointer at all, and faster movements lost up to a pixel per
+event. Carry the remainder over to the next event.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ xbmc/platform/linux/input/LibInputPointer.cpp | 17 +++++++++++++----
+ xbmc/platform/linux/input/LibInputPointer.h   |  3 +++
+ 2 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/xbmc/platform/linux/input/LibInputPointer.cpp b/xbmc/platform/linux/input/LibInputPointer.cpp
+index 42d2bbe259..d2e19534d3 100644
+--- a/xbmc/platform/linux/input/LibInputPointer.cpp
++++ b/xbmc/platform/linux/input/LibInputPointer.cpp
+@@ -71,11 +71,20 @@ void CLibInputPointer::ProcessButton(libinput_event_pointer *e)
+ 
+ void CLibInputPointer::ProcessMotion(libinput_event_pointer *e)
+ {
+-  const double dx = libinput_event_pointer_get_dx(e);
+-  const double dy = libinput_event_pointer_get_dy(e);
++  // Deltas are fractional: slow movements (pointer acceleration below 1, high
++  // resolution mice) give less than a pixel per event. Keep the remainder, or
++  // that motion is lost and the pointer does not move at all.
++  const double dx = libinput_event_pointer_get_dx(e) + m_remainderX;
++  const double dy = libinput_event_pointer_get_dy(e) + m_remainderY;
++  const int ix = static_cast<int>(dx);
++  const int iy = static_cast<int>(dy);
++  m_remainderX = dx - ix;
++  m_remainderY = dy - iy;
++  if (ix == 0 && iy == 0)
++    return;
+ 
+-  m_pos.X += static_cast<int>(dx);
+-  m_pos.Y += static_cast<int>(dy);
++  m_pos.X += ix;
++  m_pos.Y += iy;
+ 
+   // limit the mouse to the screen width
+   m_pos.X = std::min(CServiceBroker::GetWinSystem()->GetGfxContext().GetWidth(), m_pos.X);
+diff --git a/xbmc/platform/linux/input/LibInputPointer.h b/xbmc/platform/linux/input/LibInputPointer.h
+index 608b438abe..8923103a95 100644
+--- a/xbmc/platform/linux/input/LibInputPointer.h
++++ b/xbmc/platform/linux/input/LibInputPointer.h
+@@ -29,4 +29,7 @@ public:
+ 
+ private:
+   struct pos m_pos = { 0, 0 };
++  // Sub-pixel motion not applied to m_pos yet (libinput deltas are fractional)
++  double m_remainderX = 0;
++  double m_remainderY = 0;
+ };
+-- 
+2.54.0.windows.1
+

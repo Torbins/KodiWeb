@@ -1,0 +1,331 @@
+From 051e87ca3a6c17c50bfd622f6cc5ef998385994e Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Mon, 23 Nov 2026 10:02:09 +0200
+Subject: [PATCH] Offer raw mouse events to addon windows
+
+Kodi turns mouse input into gesture actions (click on release, drag after a
+threshold, long press menu) without the button presses themselves, and addon
+windows only get the action id, not the pointer position. The KodiWeb browser
+needs real mouse input for web pages: presses, releases and moves at screen
+coordinates.
+
+The active window or dialog is now offered each raw mouse event first
+(CGUIWindow::OnRawMouseEvent). Addon windows pass it to the new
+CWindow::OnMouseEvent() callback (GUI API 5.17.0); when that returns true,
+no mouse actions are made for the event.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ xbmc/addons/interfaces/gui/Window.cpp         | 26 ++++++++++
+ xbmc/addons/interfaces/gui/Window.h           |  6 +++
+ .../include/kodi/c-api/gui/window.h           | 30 ++++++++++++
+ .../kodi-dev-kit/include/kodi/gui/Window.h    | 24 +++++++++
+ .../kodi-dev-kit/include/kodi/versions.h      |  2 +-
+ xbmc/guilib/GUIWindow.h                       |  6 +++
+ xbmc/input/InputManager.cpp                   | 49 ++++++++++++++++++-
+ xbmc/input/InputManager.h                     |  6 +++
+ 8 files changed, 147 insertions(+), 2 deletions(-)
+
+diff --git a/xbmc/addons/interfaces/gui/Window.cpp b/xbmc/addons/interfaces/gui/Window.cpp
+index 35b7a447eb..adc65f1a7b 100644
+--- a/xbmc/addons/interfaces/gui/Window.cpp
++++ b/xbmc/addons/interfaces/gui/Window.cpp
+@@ -54,6 +54,7 @@ void Interface_GUIWindow::Init(AddonGlobalInterface* addonInterface)
+   addonInterface->toKodi->kodi_gui->window->set_control_visible = set_control_visible;
+   addonInterface->toKodi->kodi_gui->window->set_control_selected = set_control_selected;
+   addonInterface->toKodi->kodi_gui->window->set_control_position = set_control_position;
++  addonInterface->toKodi->kodi_gui->window->set_callback_mouse = set_callback_mouse;
+ 
+   /* Window property functions */
+   addonInterface->toKodi->kodi_gui->window->set_property = set_property;
+@@ -276,6 +277,26 @@ void Interface_GUIWindow::set_callbacks(
+   Interface_GUIGeneral::unlock();
+ }
+ 
++void Interface_GUIWindow::set_callback_mouse(
++    KODI_HANDLE kodiBase,
++    KODI_GUI_WINDOW_HANDLE handle,
++    bool (*CBOnMouseEvent)(KODI_GUI_CLIENT_HANDLE, int, int, int, int))
++{
++  CAddonDll* addon = static_cast<CAddonDll*>(kodiBase);
++  CGUIAddonWindow* pAddonWindow = static_cast<CGUIAddonWindow*>(handle);
++  if (!addon || !pAddonWindow)
++  {
++    CLog::Log(LOGERROR,
++              "Interface_GUIWindow::{} - invalid handler data (handle='{}') on addon '{}'",
++              __func__, handle, addon ? addon->ID() : "unknown");
++    return;
++  }
++
++  Interface_GUIGeneral::lock();
++  pAddonWindow->CBOnMouseEvent = CBOnMouseEvent;
++  Interface_GUIGeneral::unlock();
++}
++
+ bool Interface_GUIWindow::show(KODI_HANDLE kodiBase, KODI_GUI_WINDOW_HANDLE handle)
+ {
+   CAddonDll* addon = static_cast<CAddonDll*>(kodiBase);
+@@ -1257,6 +1278,11 @@ bool CGUIAddonWindow::OnAction(const CAction& action)
+   return CGUIWindow::OnAction(action);
+ }
+ 
++bool CGUIAddonWindow::OnRawMouseEvent(int event, int button, int x, int y)
++{
++  return CBOnMouseEvent && m_clientHandle && CBOnMouseEvent(m_clientHandle, event, button, x, y);
++}
++
+ bool CGUIAddonWindow::OnMessage(CGUIMessage& message)
+ {
+   switch (message.GetMessage())
+diff --git a/xbmc/addons/interfaces/gui/Window.h b/xbmc/addons/interfaces/gui/Window.h
+index ce72b7b15a..5eb802678c 100644
+--- a/xbmc/addons/interfaces/gui/Window.h
++++ b/xbmc/addons/interfaces/gui/Window.h
+@@ -87,6 +87,9 @@ extern "C"
+                                      float y,
+                                      float width,
+                                      float height);
++    static void set_callback_mouse(KODI_HANDLE kodiBase,
++                                   KODI_GUI_WINDOW_HANDLE handle,
++                                   bool (*CBOnMouseEvent)(KODI_GUI_CLIENT_HANDLE, int, int, int, int));
+     static void set_control_selected(KODI_HANDLE kodiBase,
+                                      KODI_GUI_WINDOW_HANDLE handle,
+                                      int control_id,
+@@ -215,6 +218,7 @@ extern "C"
+ 
+     bool OnMessage(CGUIMessage& message) override;
+     bool OnAction(const CAction& action) override;
++    bool OnRawMouseEvent(int event, int button, int x, int y) override;
+     void AllocResources(bool forceLoad = false) override;
+     void Render() override;
+     bool IsMediaWindow() const override { return m_isMedia; }
+@@ -254,6 +258,8 @@ extern "C"
+     bool (*CBOnContextButton)(KODI_GUI_CLIENT_HANDLE cbhdl,
+                               int itemNumber,
+                               unsigned int button) = nullptr;
++    bool (*CBOnMouseEvent)(KODI_GUI_CLIENT_HANDLE cbhdl, int event, int button, int x, int y) =
++        nullptr;
+ 
+     const int m_windowId;
+     int m_oldWindowId = 0;
+diff --git a/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h b/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h
+index 7dde0b20e6..cc9d16c229 100644
+--- a/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h
++++ b/xbmc/addons/kodi-dev-kit/include/kodi/c-api/gui/window.h
+@@ -28,6 +28,31 @@ extern "C"
+     char name[ADDON_MAX_CONTEXT_ENTRY_NAME_LENGTH];
+   } gui_context_menu_pair;
+ 
++  /* Raw mouse events for an addon window (set_callback_mouse). Coordinates are
++     screen pixels. Wheel notches arrive as ADDON_MOUSE_DOWN with
++     ADDON_MOUSE_BUTTON_WHEEL_UP/DOWN. When the callback returns true, Kodi does
++     not turn the event into mouse actions (clicks, drags, wheel) for the window. */
++  typedef enum ADDON_MOUSE_EVENT
++  {
++    ADDON_MOUSE_MOVE = 0,
++    ADDON_MOUSE_DOWN = 1,
++    ADDON_MOUSE_UP = 2,
++  } ADDON_MOUSE_EVENT;
++
++  typedef enum ADDON_MOUSE_BUTTON
++  {
++    ADDON_MOUSE_BUTTON_NONE = 0,
++    ADDON_MOUSE_BUTTON_LEFT = 1,
++    ADDON_MOUSE_BUTTON_MIDDLE = 2,
++    ADDON_MOUSE_BUTTON_RIGHT = 3,
++    ADDON_MOUSE_BUTTON_WHEEL_UP = 4,
++    ADDON_MOUSE_BUTTON_WHEEL_DOWN = 5,
++    ADDON_MOUSE_BUTTON_X1 = 6,
++    ADDON_MOUSE_BUTTON_X2 = 7,
++    ADDON_MOUSE_BUTTON_X3 = 8,
++    ADDON_MOUSE_BUTTON_X4 = 9,
++  } ADDON_MOUSE_BUTTON;
++
+   typedef struct AddonToKodiFuncTable_kodi_gui_window
+   {
+     /* Window creation functions */
+@@ -180,6 +205,11 @@ extern "C"
+                                  float y,
+                                  float width,
+                                  float height);
++
++    /* Raw mouse input (GUI API 5.17.0), see ADDON_MOUSE_EVENT */
++    void (*set_callback_mouse)(KODI_HANDLE kodiBase,
++                               KODI_GUI_WINDOW_HANDLE handle,
++                               bool (*CBOnMouseEvent)(KODI_GUI_CLIENT_HANDLE, int, int, int, int));
+   } AddonToKodiFuncTable_kodi_gui_window;
+ 
+ #ifdef __cplusplus
+diff --git a/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h b/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h
+index e85d7ac9d4..13f348c1e2 100644
+--- a/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h
++++ b/xbmc/addons/kodi-dev-kit/include/kodi/gui/Window.h
+@@ -136,6 +136,8 @@ public:
+     m_interface->kodi_gui->window->set_callbacks(m_interface->kodiBase, m_controlHandle, this,
+                                                  CBOnInit, CBOnFocus, CBOnClick, CBOnAction,
+                                                  CBGetContextButtons, CBOnContextButton);
++    m_interface->kodi_gui->window->set_callback_mouse(m_interface->kodiBase, m_controlHandle,
++                                                      CBOnMouseEvent);
+   }
+   //----------------------------------------------------------------------------
+ 
+@@ -792,6 +794,20 @@ public:
+   virtual bool OnContextButton(int itemNumber, unsigned int button) { return false; }
+   //----------------------------------------------------------------------------
+ 
++  //============================================================================
++  /// @ingroup cpp_kodi_gui_windows_window_callbacks
++  /// @brief Raw mouse input while this window (not a dialog over it) is active.
++  ///
++  /// @param[in] event @ref ADDON_MOUSE_EVENT: move, button down or button up
++  /// @param[in] button @ref ADDON_MOUSE_BUTTON (none for a move). A wheel notch
++  ///                   is a button down of ADDON_MOUSE_BUTTON_WHEEL_UP/DOWN.
++  /// @param[in] x, y Pointer position in screen pixels
++  /// @return true if handled: Kodi then makes no mouse actions (clicks, drags,
++  ///         wheel) for this event. false (the default): normal mouse actions.
++  ///
++  virtual bool OnMouseEvent(int event, int button, int x, int y) { return false; }
++  //----------------------------------------------------------------------------
++
+   //============================================================================
+   /// @ingroup cpp_kodi_gui_windows_window_callbacks
+   /// @brief **Set independent callbacks**
+@@ -870,6 +886,9 @@ public:
+     m_interface->kodi_gui->window->set_callbacks(m_interface->kodiBase, m_controlHandle, cbhdl,
+                                                  CBOnInit, CBOnFocus, CBOnClick, CBOnAction,
+                                                  CBGetContextButtons, CBOnContextButton);
++    // OnMouseEvent() is a member of this class, cbhdl may be another object.
++    m_interface->kodi_gui->window->set_callback_mouse(m_interface->kodiBase, m_controlHandle,
++                                                      nullptr);
+   }
+   //----------------------------------------------------------------------------
+   /// @}
+@@ -922,6 +941,11 @@ private:
+   {
+     return static_cast<CWindow*>(cbhdl)->OnContextButton(itemNumber, button);
+   }
++
++  static bool CBOnMouseEvent(KODI_GUI_CLIENT_HANDLE cbhdl, int event, int button, int x, int y)
++  {
++    return static_cast<CWindow*>(cbhdl)->OnMouseEvent(event, button, x, y);
++  }
+ };
+ 
+ } /* namespace gui */
+diff --git a/xbmc/addons/kodi-dev-kit/include/kodi/versions.h b/xbmc/addons/kodi-dev-kit/include/kodi/versions.h
+index 2e62d943b2..6bafac820d 100644
+--- a/xbmc/addons/kodi-dev-kit/include/kodi/versions.h
++++ b/xbmc/addons/kodi-dev-kit/include/kodi/versions.h
+@@ -49,7 +49,7 @@
+ #define ADDON_GLOBAL_VERSION_GENERAL_XML_ID           "kodi.binary.global.general"
+ #define ADDON_GLOBAL_VERSION_GENERAL_DEPENDS          "General.h"
+ 
+-#define ADDON_GLOBAL_VERSION_GUI                      "5.16.0"
++#define ADDON_GLOBAL_VERSION_GUI                      "5.17.0"
+ #define ADDON_GLOBAL_VERSION_GUI_MIN                  "5.15.0"
+ #define ADDON_GLOBAL_VERSION_GUI_XML_ID               "kodi.binary.global.gui"
+ #define ADDON_GLOBAL_VERSION_GUI_DEPENDS              "c-api/gui/input/action_ids.h" \
+diff --git a/xbmc/guilib/GUIWindow.h b/xbmc/guilib/GUIWindow.h
+index 4187578fad..1a8f3f5b65 100644
+--- a/xbmc/guilib/GUIWindow.h
++++ b/xbmc/guilib/GUIWindow.h
+@@ -98,6 +98,12 @@ public:
+   // and does not need to be passed further down the line (to our global action handlers)
+   bool OnAction(const CAction &action) override;
+ 
++  /*! rief Raw mouse event (move, button down/up, see ADDON_MOUSE_EVENT) at screen
++   pixels x, y, offered to the active window or dialog before it becomes mouse actions.
++   eturn true if handled: no mouse actions are made for the event.
++   */
++  virtual bool OnRawMouseEvent(int event, int button, int x, int y) { return false; }
++
+   using CGUIControlGroup::OnBack;
+   virtual bool OnBack(int actionID);
+   using CGUIControlGroup::OnInfo;
+diff --git a/xbmc/input/InputManager.cpp b/xbmc/input/InputManager.cpp
+index 26641f64f2..b95c3df974 100644
+--- a/xbmc/input/InputManager.cpp
++++ b/xbmc/input/InputManager.cpp
+@@ -180,6 +180,52 @@ bool CInputManager::ProcessMouse(int windowId)
+               mouseaction.GetName()));
+ }
+ 
++bool CInputManager::ProcessRawMouse(const XBMC_Event& newEvent)
++{
++  if (!m_Mouse.IsEnabled() || !g_application.IsAppFocused())
++    return false;
++
++  int event;
++  int button = 0;
++  switch (newEvent.type)
++  {
++    case XBMC_MOUSEMOTION:
++      event = 0; // ADDON_MOUSE_MOVE
++      break;
++    case XBMC_MOUSEBUTTONDOWN:
++      event = 1; // ADDON_MOUSE_DOWN
++      button = newEvent.button.button;
++      break;
++    case XBMC_MOUSEBUTTONUP:
++      event = 2; // ADDON_MOUSE_UP
++      button = newEvent.button.button;
++      break;
++    default:
++      return false;
++  }
++
++  CGUIComponent* gui = CServiceBroker::GetGUI();
++  if (!gui)
++    return false;
++  CGUIWindowManager& windowManager = gui->GetWindowManager();
++  CGUIWindow* window = windowManager.GetWindow(windowManager.GetActiveWindowOrDialog());
++  if (!window)
++    return false;
++
++  // Waking the screensaver or display takes the event, see ProcessMouse()
++  auto& components = CServiceBroker::GetAppComponents();
++  const auto appPower = components.GetComponent<CApplicationPowerHandling>();
++  if (appPower->IsInScreenSaver() || appPower->IsDPMSActive())
++    return false;
++
++  if (!window->OnRawMouseEvent(event, button, m_Mouse.GetX(), m_Mouse.GetY()))
++    return false;
++
++  appPower->ResetSystemIdleTimer();
++  appPower->ResetScreenSaver();
++  return true;
++}
++
+ bool CInputManager::ProcessEventServer(int windowId, float frameTime)
+ {
+   CEventServer* es = CEventServer::GetInstance();
+@@ -413,7 +459,8 @@ bool CInputManager::OnEvent(XBMC_Event& newEvent)
+       if (!handled)
+       {
+         m_Mouse.HandleEvent(newEvent);
+-        ProcessMouse(CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindowOrDialog());
++        if (!ProcessRawMouse(newEvent))
++          ProcessMouse(CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindowOrDialog());
+       }
+       break;
+     }
+diff --git a/xbmc/input/InputManager.h b/xbmc/input/InputManager.h
+index dc74f93641..b331f0a22c 100644
+--- a/xbmc/input/InputManager.h
++++ b/xbmc/input/InputManager.h
+@@ -82,6 +82,12 @@ public:
+    */
+   bool ProcessMouse(int windowId);
+ 
++  /*! rief offer a raw mouse event to the active window or dialog
++   *
++   * eturn true if the window handled it (no mouse actions are made then)
++   */
++  bool ProcessRawMouse(const XBMC_Event& newEvent);
++
+   /*! \brief decode an event from the event service, this can be mouse, key, joystick, reset idle
+    * timers.
+    *
+-- 
+2.54.0.windows.1
+

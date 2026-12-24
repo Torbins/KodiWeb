@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window type="dialog">
+  <defaultcontrol>101</defaultcontrol>
+  <controls>
+    <control type="image">
+      <left>0</left>
+      <top>0</top>
+      <width>1920</width>
+      <height>1080</height>
+      <texture colordiffuse="99000000">white.png</texture>
+    </control>
+    <control type="image">
+      <left>300</left>
+      <top>74</top>
+      <width>1320</width>
+      <height>932</height>
+      <texture colordiffuse="FF161C24">white.png</texture>
+    </control>
+    <control type="renderaddon" id="100">
+      <left>308</left>
+      <top>164</top>
+      <width>1304</width>
+      <height>834</height>
+    </control>
+    <control type="label">
+      <left>328</left>
+      <top>82</top>
+      <width>980</width>
+      <height>34</height>
+      <font>font13</font>
+      <textcolor>FFFFFFFF</textcolor>
+      <label>Browser popup</label>
+    </control>
+    <control type="label">
+      <left>328</left>
+      <top>117</top>
+      <width>980</width>
+      <height>36</height>
+      <font>font12</font>
+      <textcolor>FFBDE3FF</textcolor>
+      <label>$INFO[Window.Property(origin)]</label>
+    </control>
+    <control type="button" id="101">
+      <left>1370</left>
+      <top>90</top>
+      <width>220</width>
+      <height>62</height>
+      <font>font13</font>
+      <align>center</align>
+      <label>Close (Back)</label>
+      <texturefocus colordiffuse="FF365778">white.png</texturefocus>
+      <texturenofocus colordiffuse="FF283544">white.png</texturenofocus>
+    </control>
+  </controls>
+</window>

@@ -1,0 +1,35 @@
+From 3f0e9738b83bbfb5b5b41c2bf8bede7847a7a980 Mon Sep 17 00:00:00 2001
+From: Mykola Petrivskyi <mikolatorbins@gmail.com>
+Date: Mon, 23 Nov 2026 00:45:46 +0200
+Subject: [PATCH] Let addon windows handle the fullscreen action first
+
+ACTION_SHOW_GUI switched to fullscreen video before any window saw it.
+An addon window that shows video itself (the KodiWeb browser, whose
+page video plays windowed) now gets it first and can make the page
+fullscreen instead; if it does not handle it, behaviour is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ xbmc/application/Application.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/xbmc/application/Application.cpp b/xbmc/application/Application.cpp
+index 28a2aa0497..d3e22da68f 100644
+--- a/xbmc/application/Application.cpp
++++ b/xbmc/application/Application.cpp
+@@ -935,6 +935,12 @@ bool CApplication::OnAction(const CAction &action)
+     CGUIComponent* gui = CServiceBroker::GetGUI();
+     if (gui)
+     {
++      // Addon windows that show video themselves (web browser) may handle it.
++      const int active = gui->GetWindowManager().GetActiveWindow();
++      if (active >= WINDOW_ADDON_START && active <= WINDOW_ADDON_END &&
++          gui->GetWindowManager().OnAction(action))
++        return true;
++
+       if (gui->GetWindowManager().SwitchToFullScreen())
+       {
+         GetComponent<CApplicationPowerHandling>()->m_navigationTimer.StartZero();
+-- 
+2.54.0.windows.1
+
