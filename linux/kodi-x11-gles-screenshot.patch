@@ -1,0 +1,25 @@
+Subject: [PATCH] Register the screenshot surface for X11 GLES
+
+Kodi 21.3's X11 GLES backend renders without registering a screenshot
+surface. The screenshot command then crashes when it accesses the empty
+registry. Register the GLES implementation, as the other EGL backends do.
+
+diff --git a/xbmc/windowing/X11/WinSystemX11GLESContext.cpp b/xbmc/windowing/X11/WinSystemX11GLESContext.cpp
+--- a/xbmc/windowing/X11/WinSystemX11GLESContext.cpp
++++ b/xbmc/windowing/X11/WinSystemX11GLESContext.cpp
+@@ -20,6 +20,7 @@
+ #include "cores/VideoPlayer/VideoRenderers/LinuxRendererGLES.h"
+ #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
+ #include "guilib/DispResource.h"
++#include "rendering/gles/ScreenshotSurfaceGLES.h"
+ #include "utils/log.h"
+ #include "windowing/GraphicContext.h"
+ #include "windowing/WindowSystemFactory.h"
+@@ -273,6 +274,7 @@
+   CDVDFactoryCodec::ClearHWAccels();
+   VIDEOPLAYER::CRendererFactory::ClearRenderer();
+   CLinuxRendererGLES::Register();
++  CScreenshotSurfaceGLES::Register();
+ 
+   std::string gli = (getenv("KODI_GL_INTERFACE") != nullptr) ? getenv("KODI_GL_INTERFACE") : "";
+ 
