@@ -1,0 +1,3 @@
+# Scripts and sources run on Linux (LibreELEC, dev VM): keep LF endings.
+* text=auto eol=lf
+*.png binary

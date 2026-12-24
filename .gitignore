@@ -1,0 +1,11 @@
+# Upstream checkouts (separate git repositories)
+/cef/
+/xbmc/
+/LibreELEC.tv/
+/kodi-omega/
+/kore/
+/Kore/
+# Kore build outputs (kore-patches/build_kore.py)
+/kore-patches/*.apk
+/kore-patches/build.log
+__pycache__/

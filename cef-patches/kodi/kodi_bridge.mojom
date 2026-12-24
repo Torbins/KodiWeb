@@ -1,0 +1,43 @@
+// Kodi media bridge: the sockets it needs, opened by the browser process.
+//
+// The bridge (cef/libcef/renderer/kodi/kodi_media_bridge.cc) runs in the
+// renderer. A sandboxed renderer may not create, connect, bind, listen on or
+// accept sockets (seccomp: EPERM), and it has no file system for the unix
+// socket. The browser process does those steps and hands over the connected
+// sockets; reading and writing them stays in the renderer.
+
+module kodi.mojom;
+
+interface KodiBridgeHost {
+  // A socket connected to Kodi's JSON-RPC server (127.0.0.1:9090), or null.
+  [Sync]
+  ConnectJsonRpc() => (handle<platform>? socket);
+
+  // Creates a listening unix socket for inputstream.cefbridge, for the media
+  // element whose video hole has overlay plane |plane_id| (32 hex digits; it
+  // goes into the file name, where the browser addon reads it). Returns the
+  // socket path, or "" on failure.
+  [Sync]
+  Listen(string plane_id) => (string path);
+
+  // Waits up to |timeout_ms| (at most 250) for Kodi to connect to |path|.
+  // Returns the connected stream, or null if none came in time. After a
+  // connection the listener is closed and its file removed.
+  [Sync]
+  Accept(string path, uint32 timeout_ms) => (handle<platform>? stream);
+
+  // Closes the listener and removes its file: Kodi then drops a stale
+  // Player.Open ("requirepath") instead of playing a stream nobody serves.
+  Unlisten(string path);
+};
+
+// Compatibility mode, per render process: Chromium's site isolation locks a
+// render process to one site, which the browser process knows.
+interface KodiSiteHost {
+  // |locked|: the process is locked to a site yet (otherwise ask again
+  // later). |chromium|: that site is in the user's compatibility mode list
+  // (cefhost --kodi-compat-sites): Chromium plays its media and decides its
+  // codecs, not Kodi.
+  [Sync]
+  UseChromiumMedia() => (bool locked, bool chromium);
+};
