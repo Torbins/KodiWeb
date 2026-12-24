@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Phone remote for the web browser (script.cefbrowser), served by Kodi's web server at
+     http://<kodi>:8080/addons/webinterface.cefbrowser/ and listed at http://<kodi>:8080/addons/.
+     It is a second web interface: keep Chorus as the default in Settings > Services > Control. -->
+<addon id="webinterface.cefbrowser" version="0.1.0" name="Web Browser Remote" provider-name="KodiWeb">
+  <requires>
+    <import addon="xbmc.json" version="6.0.0"/>
+  </requires>
+  <extension point="xbmc.webinterface" type="static" library="index.html"/>
+  <extension point="xbmc.addon.metadata">
+    <platform>all</platform>
+    <summary lang="en_GB">Phone remote for Kodi's web browser</summary>
+    <description lang="en_GB">Address bar, favorites, touchpad, keyboard and video controls for the Web Browser addon (script.cefbrowser). Open it on a phone at http://&lt;kodi&gt;:8080/addons/webinterface.cefbrowser/ and add it to the home screen.</description>
+    <license>GPL-2.0-or-later</license>
+    <assets>
+      <icon>icon.png</icon>
+    </assets>
+  </extension>
+</addon>

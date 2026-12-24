@@ -1,0 +1,453 @@
+<!doctype html>
+<!-- Remote control for script.cefbrowser. This is the web-interface addon
+     webinterface.cefbrowser: Kodi serves it at http://<kodi>:8080/addons/webinterface.cefbrowser/
+     (also linked from Kodi's /addons/ list and from the patched Chorus menu).
+     Commands: JSONRPC.NotifyAll {sender: "script.cefbrowser.remote", message: <command>, data}
+     (the addon reads them on its JSON-RPC connection). From sender "script.cefbrowser", over
+     Kodi's WebSocket (port 9090): Other.state, Other.favorites (answers getfavorites) and
+     Other.edit (a page text field got the focus). Without the WebSocket (Kodi's "allow remote
+     control from other systems" off) the page polls the browser window's properties url,
+     title, favorites and edit instead. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#14161a">
+<title>Kodi Browser Remote</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root {
+  --bg: #f3f4f6; --panel: #ffffff; --text: #16181d; --muted: #646b78; --line: #d9dce2;
+  --btn: #e9ebef; --btn-active: #d3d7de; --accent: #1f6feb; --accent-text: #ffffff;
+  --pad: #e4e7ec; --ok: #1a7f37; --warn: #b35900;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161a; --panel: #1d2026; --text: #e8eaed; --muted: #9aa1ad; --line: #30343c;
+    --btn: #2a2e36; --btn-active: #3a3f49; --accent: #4c8dff; --accent-text: #0b1220;
+    --pad: #23272e; --ok: #3fb950; --warn: #e3a341;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+header { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+#dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+#dot.open { background: var(--ok); } #dot.closed { background: var(--warn); }
+#info { min-width: 0; flex: 1; }
+#title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#url { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+form { display: flex; gap: 8px; margin: 0; }
+input[type=text] { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 16px; }
+button { height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 10px;
+  background: var(--btn); color: var(--text); font-size: 15px; cursor: pointer; touch-action: manipulation; }
+button:active { background: var(--btn-active); }
+button:disabled { opacity: .4; }
+button.primary { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+button svg { width: 20px; height: 20px; vertical-align: middle; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row { display: flex; gap: 8px; }
+.row > button { flex: 1; padding: 0 4px; }
+.grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.grid button { padding: 0 2px; font-size: 14px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px;
+  display: flex; flex-direction: column; gap: 10px; }
+h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+#pad { height: 260px; border-radius: 12px; background: var(--pad); touch-action: none; user-select: none;
+  -webkit-user-select: none; display: flex; align-items: center; justify-content: center; text-align: center;
+  color: var(--muted); font-size: 13px; padding: 16px; }
+#pad.active { outline: 2px solid var(--accent); }
+#media[hidden], #closedNote[hidden], #favs[hidden] { display: none; }
+#favBtn[aria-expanded="true"] { background: var(--btn-active); }
+#favList { display: flex; flex-direction: column; gap: 6px; }
+#favList button { height: auto; min-height: 48px; padding: 6px 12px; text-align: left; display: flex;
+  flex-direction: column; justify-content: center; }
+#favList .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#favList .addr { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#favList .note { color: var(--muted); font-size: 14px; }
+#editNote { text-transform: none; letter-spacing: 0; font-weight: 400; }
+#mediaTime { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#closedNote { color: var(--muted); font-size: 14px; }
+#zoomBtn { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+#zoomNow { color: var(--muted); font-size: 11px; }
+#zoomNow:empty { display: none; }
+#favToggle[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span id="dot" title="Connection"></span>
+    <div id="info"><div id="title">Kodi web browser</div><div id="url">Connecting…</div></div>
+    <button id="closeBtn" title="Close the browser" aria-label="Close the browser">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+
+  <form id="go">
+    <input id="address" type="text" placeholder="Address or search" autocomplete="off" autocapitalize="off"
+           autocorrect="off" spellcheck="false" enterkeyhint="go" inputmode="url">
+    <button class="primary" type="submit">Go</button>
+  </form>
+  <div id="closedNote" hidden>The browser is closed in Kodi. Go opens it, or
+    <a href="#" id="openHome">open the home page</a>.</div>
+
+  <div class="row">
+    <button data-cmd="back" id="backBtn" title="Back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button data-cmd="forward" id="fwdBtn" title="Forward" aria-label="Forward"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+    <button id="reloadBtn" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+    <button id="favBtn" title="Favorites" aria-label="Favorites" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg></button>
+  </div>
+  <div class="row">
+    <button data-cmd="zoom" data-dir="out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button data-cmd="zoom" data-dir="reset" id="zoomBtn" title="Default zoom"><span>Default</span><span id="zoomNow"></span></button>
+    <button data-cmd="zoom" data-dir="in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button data-cmd="mobile" id="mobileBtn" title="Switch to mobile version" aria-label="Switch to mobile version"><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM11 18h2"/></svg></button>
+  </div>
+
+  <section id="favs" hidden>
+    <h2>Favorites</h2>
+    <div id="favList"></div>
+    <button id="favToggle" hidden></button>
+    <button id="favScreen">Show favorites on the TV</button>
+  </section>
+
+  <section id="media" hidden>
+    <h2>Page video <span id="mediaTime"></span></h2>
+    <div class="row">
+      <button data-media="seek" data-seconds="-30">−30s</button>
+      <button data-media="seek" data-seconds="-10">−10s</button>
+      <button data-media="toggle" id="playBtn" class="primary">Pause</button>
+      <button data-media="seek" data-seconds="10">+10s</button>
+      <button data-media="seek" data-seconds="30">+30s</button>
+      <button data-media="fullscreen" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Touchpad</h2>
+    <div id="pad">Drag to move the pointer · tap to click<br>two fingers to scroll</div>
+    <div class="row">
+      <button data-key="PageUp">Page ↑</button>
+      <button data-key="PageDown">Page ↓</button>
+      <button data-key="Home">Top</button>
+      <button data-key="End">Bottom</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Keyboard <span id="editNote"></span></h2>
+    <form id="type">
+      <input id="text" type="text" placeholder="Text for the focused field" autocomplete="off" enterkeyhint="send">
+      <button type="button" id="typeOnly" title="Send the text without pressing Enter">Send</button>
+    </form>
+    <div class="row">
+      <button data-key="Enter" title="Press Enter (in a text box: a new line)">Enter</button>
+      <button data-key="Backspace" title="Backspace" aria-label="Backspace"><svg viewBox="0 0 24 24"><path d="M21 5H8l-6 7 6 7h13zM16 9l-5 6M11 9l5 6"/></svg></button>
+      <button data-key="Tab">Tab</button>
+      <button data-key="Escape">Esc</button>
+    </div>
+    <div class="grid">
+      <button data-key="Left" aria-label="Left">←</button>
+      <button data-key="Up" aria-label="Up">↑</button>
+      <button data-key="Down" aria-label="Down">↓</button>
+      <button data-key="Right" aria-label="Right">→</button>
+      <button data-key="Space">Space</button>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const SENDER = "script.cefbrowser.remote";
+const $ = (id) => document.getElementById(id);
+let ws = null, wsOpen = false, reqId = 0, state = { open: null }, stateTimer = 0;
+
+// ---- transport: WebSocket when Kodi allows it (state updates), else HTTP ----
+function rpc(method, params) {
+  const msg = { jsonrpc: "2.0", id: ++reqId, method, params };
+  if (wsOpen) { ws.send(JSON.stringify(msg)); return Promise.resolve(); }
+  return fetch("/jsonrpc", { method: "POST", headers: { "Content-Type": "application/json" },
+                             body: JSON.stringify(msg) }).then((r) => r.json()).catch(() => null);
+}
+function command(message, data) {
+  return rpc("JSONRPC.NotifyAll", { sender: SENDER, message, data: data || {} });
+}
+function connect() {
+  try { ws = new WebSocket("ws://" + location.hostname + ":9090/jsonrpc"); }
+  catch (e) { ws = null; poll(); return; }
+  ws.onopen = () => { wsOpen = true; requestState(); };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (!m.params || m.params.sender !== "script.cefbrowser") return;
+    if (m.method === "Other.state") showState(m.params.data || {});
+    else if (m.method === "Other.favorites") showFavorites(m.params.data || {});
+    else if (m.method === "Other.edit") showEdit(m.params.data || {});
+  };
+  ws.onclose = () => { wsOpen = false; ws = null; setTimeout(connect, 3000); poll(); };
+}
+// No answer to getstate: the browser isn't running (nothing listens).
+function requestState() {
+  command("getstate");
+  clearTimeout(stateTimer);
+  stateTimer = setTimeout(() => { if (state.open == null || state.waiting) showState({ open: false }); }, 1500);
+  state.waiting = true;
+}
+// Without the WebSocket: the browser window's properties (url, title, and the
+// favorites and the edited text field, which come as notifications otherwise).
+// Kodi's dialogs (the browser's menu, keyboards) cover the browser window:
+// its properties are read by window id then (Kodi numbers addon windows from
+// 14000; the id is learnt while the browser window is the active one).
+let polling = false, editSeq = null, browserWin = 14000;
+const PROPS = ["url", "title", "favorites", "edit", "zoom", "popup"];
+async function pollOnce() {
+  const labels = [];
+  for (const p of PROPS) labels.push("Window.Property(" + p + ")", "Window(" + browserWin + ").Property(" + p + ")");
+  const [r, w] = await Promise.all([rpc("XBMC.GetInfoLabels", { labels }),
+                                    rpc("GUI.GetProperties", { properties: ["currentwindow"] })]);
+  const l = r && r.result;
+  if (!l || wsOpen) return;
+  const p = {};
+  for (const n of PROPS) p[n] = l["Window.Property(" + n + ")"] || l["Window(" + browserWin + ").Property(" + n + ")"];
+  const cur = w && w.result && w.result.currentwindow;
+  if (cur && (l["Window.Property(url)"] || l["Window.Property(title)"])) browserWin = cur.id;
+  const json = (s) => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
+  const open = !!p.url || !!p.title;
+  showState({ open, url: p.url, title: p.title, popup: Number(p.popup) || 0, partial: true });
+  if (open) showZoom(json(p.zoom));
+  const favs = json(p.favorites);
+  if (open && favs && JSON.stringify(favs) !== JSON.stringify(favsData)) showFavorites(favs);
+  const edit = json(p.edit);
+  if (edit && editSeq !== null && edit.seq !== editSeq) showEdit(edit);
+  if (edit) editSeq = edit.seq; else if (editSeq === null) editSeq = 0;  // the first poll only takes note
+}
+async function poll() {
+  if (polling) return;
+  polling = true;
+  while (!wsOpen) {
+    await pollOnce();
+    await new Promise((res) => setTimeout(res, 2500));
+  }
+  polling = false;
+}
+
+// ---- state ----
+function fmt(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0");
+  return h ? h + ":" + String(m).padStart(2, "0") + ":" + x : m + ":" + x;
+}
+function showState(s) {
+  const changed = s.url !== state.url || !!s.open !== !!state.open;
+  if (s.url !== state.url || s.popup !== state.popup || !s.open) endEdit();
+  state = s;
+  if (changed && !$("favs").hidden) renderFavToggle();
+  const open = !!s.open;
+  $("dot").className = open ? "open" : "closed";
+  $("dot").title = wsOpen ? "Connected" : "Connected (no live updates: enable remote control from other systems)";
+  $("title").textContent = open ? (s.title || "Kodi web browser") : "Kodi web browser";
+  $("url").textContent = open ? (s.url || "") : "Not running";
+  $("closedNote").hidden = open;
+  $("closeBtn").disabled = !open;
+  $("backBtn").disabled = open && !s.popup && !s.partial && !s.canBack;
+  $("backBtn").title = s.popup ? "Close popup" : "Back";
+  if (!s.partial) {
+    $("fwdBtn").disabled = open && (s.popup || !s.canForward);
+    $("reloadBtn").innerHTML = s.loading
+      ? '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>';
+    $("reloadBtn").title = s.loading ? "Stop" : "Reload";
+    showZoom(s);
+    const toMobile = !s.mobile;
+    $("mobileBtn").title = $("mobileBtn").ariaLabel = toMobile ? "Switch to mobile version" : "Switch to desktop version";
+    $("mobileBtn").innerHTML = toMobile
+      ? '<svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM11 18h2"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M3 5h18v11H3zM9 20h6M12 16v4"/></svg>';
+  }
+  $("media").hidden = !(open && s.video);
+  if (open && s.video) {
+    $("playBtn").textContent = s.paused || s.ended ? "Play" : "Pause";
+    $("mediaTime").textContent = "· " + fmt(s.time) + (s.duration > 0 ? " / " + fmt(s.duration) : "");
+  }
+}
+
+// The button resets to the default zoom (an addon setting); it shows the current zoom.
+function showZoom(z) {
+  if (!z || !z.zoomPercent) return;
+  $("zoomNow").textContent = z.zoomPercent + "%";
+  $("zoomBtn").title = $("zoomBtn").ariaLabel = "Default zoom (" + z.defaultZoom + "%), now " + z.zoomPercent + "%";
+}
+
+// ---- controls ----
+function openAddress(address) {
+  if (state.open) command("navigate", { url: address });
+  // Kodi splits script arguments at commas: send the address encoded (see default.py).
+  else rpc("Addons.ExecuteAddon", { addonid: "script.cefbrowser",
+                                    params: address ? ["url=" + encodeURIComponent(address)] : [] })
+         .then(() => setTimeout(requestState, 4000));
+}
+$("go").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const a = $("address").value.trim();
+  if (!a) return;
+  openAddress(a);
+  $("address").value = "";
+  $("address").blur();
+});
+$("openHome").addEventListener("click", (e) => { e.preventDefault(); openAddress(""); });
+$("address").addEventListener("focus", () => { if (!$("address").value && state.url) { $("address").value = state.url; $("address").select(); } });
+$("closeBtn").addEventListener("click", () => command("close"));
+$("reloadBtn").addEventListener("click", () => command(state.loading ? "stop" : "reload"));
+document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () =>
+  command(b.dataset.cmd, b.dataset.dir ? { dir: b.dataset.dir } : {})));
+document.querySelectorAll("[data-key]").forEach((b) => b.addEventListener("click", () =>
+  command("key", { key: b.dataset.key })));
+document.querySelectorAll("[data-media]").forEach((b) => b.addEventListener("click", () =>
+  command("media", { op: b.dataset.media, seconds: Number(b.dataset.seconds || 0) })));
+// A page text field got the focus (a tap on the touchpad, or OK on the TV):
+// edit its text here. Sending it replaces the field's value.
+let field = null;
+function showEdit(d) {
+  if (d.seq != null) editSeq = d.seq;
+  if ((d.window || 0) !== (state.popup || 0)) return;
+  const t = $("text");
+  if (document.activeElement === t && t.value && !field) return;  // the user is typing something else
+  field = d;
+  t.type = d.password ? "password" : "text";
+  t.value = d.text || "";
+  t.placeholder = d.password ? "Password" : "Text of the field";
+  $("editNote").textContent = "· editing the page's " + (d.password ? "password " : "") + "field";
+}
+function endEdit() {
+  if (!field) return;
+  field = null;
+  $("text").type = "text";
+  $("text").value = "";
+  $("text").placeholder = "Text for the focused field";
+  $("editNote").textContent = "";
+}
+function typeText(enter) {
+  const t = $("text").value;
+  if (field) command("text", { text: t, enter, replace: true, window: field.window || 0 });
+  else if (t || enter) command("text", { text: t, enter, window: state.popup || 0 });
+  else return;
+  $("text").value = "";
+  endEdit();
+}
+
+// ---- favorites: the home page and the favorites, from the browser ----
+let favsData = null;
+function favButton(name, addr, onClick) {
+  const b = document.createElement("button");
+  const n = document.createElement("span"); n.className = "name"; n.textContent = name; b.append(n);
+  if (addr) { const a = document.createElement("span"); a.className = "addr"; a.textContent = addr; b.append(a); }
+  b.addEventListener("click", () => { onClick(); toggleFavs(false); });
+  return b;
+}
+function shortAddr(url) { return url.replace(/^https?:\/\//, "").replace(/\/$/, ""); }
+function renderFavs() {
+  const list = $("favList");
+  list.textContent = "";
+  const note = (text) => { const p = document.createElement("div"); p.className = "note"; p.textContent = text; list.append(p); };
+  if (!state.open) note("The browser is closed. Show favorites on the TV opens it.");
+  else if (!favsData) note("Loading…");
+  else {
+    if (favsData.home) list.append(favButton("Home page", shortAddr(favsData.home), () => command("home")));
+    for (const f of favsData.items || [])
+      list.append(favButton(f.name || shortAddr(f.url), shortAddr(f.url), () => openAddress(f.url)));
+    if (!(favsData.items || []).length) note("No favorites yet: open a site and add it with the button below.");
+  }
+  renderFavToggle();
+}
+// Add or remove the page shown in the browser (web pages only).
+function currentFavorite() {
+  return favsData && (favsData.items || []).find((f) => f.url === state.url);
+}
+function renderFavToggle() {
+  const b = $("favToggle");
+  b.hidden = !(state.open && favsData && /^https?:\/\//.test(state.url || ""));
+  if (b.hidden) return;
+  b.textContent = currentFavorite() ? "Remove this page from favorites" : "Add this page to favorites";
+}
+$("favToggle").addEventListener("click", () => {
+  if (currentFavorite()) command("removefavorite");
+  else {
+    const name = prompt("Name of the favorite", state.title || shortAddr(state.url));
+    if (name === null) return;
+    command("addfavorite", { name: name.trim() });
+  }
+  if (!wsOpen) setTimeout(pollOnce, 600);  // the new list, without waiting for the next poll
+});
+function showFavorites(d) { favsData = d; if (!$("favs").hidden) renderFavs(); }
+function toggleFavs(show) {
+  $("favs").hidden = !show;
+  $("favBtn").setAttribute("aria-expanded", show ? "true" : "false");
+  if (!show) return;
+  if (wsOpen) favsData = null;  // without the WebSocket the last poll's list stays
+  renderFavs();
+  if (!state.open) return;
+  if (wsOpen) command("getfavorites");
+  else pollOnce();
+}
+$("favBtn").addEventListener("click", () => toggleFavs($("favs").hidden));
+$("favScreen").addEventListener("click", () => { openAddress("about:favorites"); toggleFavs(false); });
+$("type").addEventListener("submit", (e) => { e.preventDefault(); typeText(false); });  // the phone keyboard's Send key
+$("typeOnly").addEventListener("click", () => typeText(false));
+// ---- touchpad: one finger moves the pointer, a tap clicks, two fingers scroll ----
+const pad = $("pad");
+let pts = new Map(), moved = 0, downAt = 0, accX = 0, accY = 0, accW = 0, flushTimer = 0, lastT = 0;
+const FLUSH_MS = () => (wsOpen ? 25 : 60);  // HTTP: fewer, bigger steps
+function flush() {
+  flushTimer = 0;
+  if (accX || accY) { command("move", { dx: Math.round(accX), dy: Math.round(accY) }); accX = accY = 0; }
+  if (accW) { command("scroll", { dx: 0, dy: Math.round(accW) }); accW = 0; }
+}
+function queue() { if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS()); }
+pad.addEventListener("pointerdown", (e) => {
+  try { pad.setPointerCapture(e.pointerId); } catch (err) { /* synthetic or ended pointer */ }
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 1) { moved = 0; downAt = e.timeStamp; }
+  pad.classList.add("active");
+  lastT = e.timeStamp;
+});
+pad.addEventListener("pointermove", (e) => {
+  const p = pts.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  if (pts.size >= 2) {
+    accW += dy * 4 / pts.size;  // fingers up: page scrolls down (wheel delta < 0)
+  } else {
+    // Acceleration: slow strokes are precise, fast ones cross the screen.
+    const dt = Math.max(1, e.timeStamp - lastT), v = Math.hypot(dx, dy) / dt;
+    const gain = 2 + Math.min(4, v * 3);
+    accX += dx * gain; accY += dy * gain;
+  }
+  lastT = e.timeStamp;
+  queue();
+});
+function up(e) {
+  if (!pts.delete(e.pointerId)) return;
+  if (pts.size === 0) {
+    pad.classList.remove("active");
+    if (moved < 10 && e.timeStamp - downAt < 300 && e.type === "pointerup") {
+      flush(); command("click");
+      if (!wsOpen) setTimeout(pollOnce, 600);  // a text field's text, without waiting for the next poll
+    }
+    moved = 1e9;  // the second finger of a scroll lifting is no tap
+  }
+}
+pad.addEventListener("pointerup", up);
+pad.addEventListener("pointercancel", up);
+pad.addEventListener("wheel", (e) => { e.preventDefault(); accW += -e.deltaY; queue(); }, { passive: false });
+
+connect();
+document.addEventListener("visibilitychange", () => { if (!document.hidden && wsOpen) requestState(); });
+</script>
+</body>
+</html>
