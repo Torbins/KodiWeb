@@ -1,0 +1,51 @@
+Subject: [PATCH] Recognize Windows bridge pipes in the stale playback check
+
+The Windows bridge passes a named-pipe token as Player.Open's requirepath.
+Check for an available pipe without opening it: the inputstream addon must
+be the first client to connect. Keep the filesystem check for other paths.
+
+diff --git a/xbmc/PlayListPlayer.cpp b/xbmc/PlayListPlayer.cpp
+--- a/xbmc/PlayListPlayer.cpp
++++ b/xbmc/PlayListPlayer.cpp
+@@ -39,9 +39,32 @@
+ #include "utils/log.h"
+ #include "video/VideoDatabase.h"
+
++#ifdef TARGET_WINDOWS
++#include <Windows.h>
++#endif
++
+ using namespace PLAYLIST;
+ using namespace KODI::MESSAGING;
+
++namespace
++{
++bool RequiredPlaybackPathExists(const CFileItem& item)
++{
++  const std::string path = item.GetProperty("RequirePath").asString();
++#ifdef TARGET_WINDOWS
++  if (CURL(item.GetPath()).IsProtocol("cefbridge") && path.compare(0, 11, "kodibridge-") == 0)
++  {
++    if (path.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-") !=
++        std::string::npos)
++      return false;
++    const std::wstring pipe = L"\\\\.\\pipe\\" + std::wstring(path.begin(), path.end());
++    return WaitNamedPipeW(pipe.c_str(), 1) != FALSE;
++  }
++#endif
++  return XFILE::CFile::Exists(path);
++}
++} // namespace
++
+ CPlayListPlayer::CPlayListPlayer(void)
+ {
+   m_PlaylistMusic = new CPlayList(TYPE_MUSIC);
+@@ -948,7 +971,7 @@ void PLAYLIST::CPlayListPlayer::OnApplicationMessage(KODI::MESSAGING::ThreadMess
+       // "requirepath" whose source went away meanwhile): drop it before it
+       // stops the current playback or shows a playback error.
+       if (list->Size() == 1 && (*list)[0]->HasProperty("RequirePath") &&
+-          !XFILE::CFile::Exists((*list)[0]->GetProperty("RequirePath").asString()))
++          !RequiredPlaybackPathExists(*(*list)[0]))
+       {
+         CLog::Log(LOGINFO, "PlayListPlayer: dropping stale play request for {}, {} is gone",
+                   CURL::GetRedacted((*list)[0]->GetPath()),

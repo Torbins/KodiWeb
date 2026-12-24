@@ -1,0 +1,21 @@
+diff --git a/cmake/modules/FindPCRE.cmake b/cmake/modules/FindPCRE.cmake
+--- a/cmake/modules/FindPCRE.cmake
++++ b/cmake/modules/FindPCRE.cmake
+@@ -16,6 +16,7 @@
+               "${CORE_SOURCE_DIR}/tools/depends/target/${MODULE_LC}/003-all-postfix.patch"
+               "${CORE_SOURCE_DIR}/tools/depends/target/${MODULE_LC}/004-win-pdb.patch"
+               "${CORE_SOURCE_DIR}/tools/depends/target/${MODULE_LC}/jit_aarch64.patch")
++  list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${MODULE_LC}/005-cmake-policy.patch")
+ 
+   if(CORE_SYSTEM_NAME STREQUAL darwin_embedded)
+     list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${MODULE_LC}/tvos-bitcode-fix.patch"
+diff --git a/tools/depends/target/pcre/005-cmake-policy.patch b/tools/depends/target/pcre/005-cmake-policy.patch
+new file mode 100644
+--- /dev/null
++++ b/tools/depends/target/pcre/005-cmake-policy.patch
+@@ -0,0 +1,5 @@
++--- a/CMakeLists.txt
+++++ b/CMakeLists.txt
++@@ -66,2 +66,1 @@
++ CMAKE_MINIMUM_REQUIRED(VERSION 2.8.5)
++-CMAKE_POLICY(SET CMP0026 OLD)

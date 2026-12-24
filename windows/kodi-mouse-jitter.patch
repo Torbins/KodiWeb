@@ -1,0 +1,69 @@
+Subject: [PATCH] Apply the optional mouse jitter filter to Windows motion
+
+Win32 supplies absolute integer pixels. Keep the last delivered position as
+an anchor so one-pixel noise is hidden without losing slow accumulated motion.
+Buttons and dragging always use the real position.
+
+diff --git a/addons/resource.language.en_gb/resources/strings.po b/addons/resource.language.en_gb/resources/strings.po
+--- a/addons/resource.language.en_gb/resources/strings.po
++++ b/addons/resource.language.en_gb/resources/strings.po
+@@ -23852,3 +23852,3 @@
+ msgctxt "#39203"
+-msgid "Ignore mouse movements smaller than a pixel. Turn this on if the pointer of an air mouse (remote with a motion sensor) drifts while you hold it still. Slow movements of a regular mouse may then not move the pointer."
++msgid "Ignore one-pixel pointer jitter. Turn this on if an air mouse (remote with a motion sensor) drifts while you hold it still."
+ msgstr ""
+diff --git a/system/settings/settings.xml b/system/settings/settings.xml
+--- a/system/settings/settings.xml
++++ b/system/settings/settings.xml
+@@ -3410,7 +3410,7 @@
+           <default>true</default>
+         </setting>
+         <setting id="input.mousejitterfilter" type="boolean" parent="input.enablemouse" label="39202" help="39203">
+-          <requirement>have_gbm</requirement>
++          <requirement>has_dx</requirement>
+           <level>1</level>
+           <default>false</default>
+           <dependencies>
+diff --git a/xbmc/windowing/windows/WinEventsWin32.cpp b/xbmc/windowing/windows/WinEventsWin32.cpp
+--- a/xbmc/windowing/windows/WinEventsWin32.cpp
++++ b/xbmc/windowing/windows/WinEventsWin32.cpp
+@@ -33,6 +33,8 @@
+ #include "network/ZeroconfBrowser.h"
+ #include "peripherals/Peripherals.h"
+ #include "rendering/dx/RenderContext.h"
++#include "settings/Settings.h"
++#include "settings/SettingsComponent.h"
+ #include "storage/MediaManager.h"
+ #include "utils/JobManager.h"
+ #include "utils/StringUtils.h"
+@@ -498,12 +500,27 @@
+         DX::Windowing()->ShowOSMouse(true);
+       break;
+     case WM_MOUSEMOVE:
++    {
++      const POINT position{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
++      static HWND lastWindow = nullptr;
++      static POINT lastPosition{};
++      const auto settings = CServiceBroker::GetSettingsComponent();
++      if (appPort && settings && lastWindow == hWnd &&
++          !(wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) &&
++          settings->GetSettings()->GetBool(CSettings::SETTING_INPUT_MOUSEJITTERFILTER) &&
++          std::abs(position.x - lastPosition.x) <= 1 &&
++          std::abs(position.y - lastPosition.y) <= 1)
++        return 0;
++
++      lastWindow = hWnd;
++      lastPosition = position;
+       newEvent.type = XBMC_MOUSEMOTION;
+-      newEvent.motion.x = GET_X_LPARAM(lParam);
+-      newEvent.motion.y = GET_Y_LPARAM(lParam);
++      newEvent.motion.x = position.x;
++      newEvent.motion.y = position.y;
+       if (appPort)
+         appPort->OnEvent(newEvent);
+-      return(0);
++      return 0;
++    }
+     case WM_LBUTTONDOWN:
+     case WM_MBUTTONDOWN:
+     case WM_RBUTTONDOWN:
