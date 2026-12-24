@@ -1596,6 +1596,7 @@ private:
   pid_t m_pid = -1;
   std::atomic<Clock::rep> m_browserReady{0};
   std::atomic<bool> m_frameDrawn{false};
+  std::atomic<bool> m_drewSoftwareFrame{false};
   std::atomic<bool> m_dmaBufFailed{false};
 #endif
   std::thread m_reader;
@@ -2132,7 +2133,10 @@ void CBrowserView::Render()
   }
   DrawLayer(*m_current, pos);
   if (!m_browserPopup)
+  {
+    m_session.m_drewSoftwareFrame = m_current->info.fourcc == CH_FRAME_BGRA;
     m_session.m_frameDrawn = true;
+  }
 
   // Popup widget over the page (same blending as the page).
   const int vw = m_width, vh = m_height;
@@ -5087,7 +5091,10 @@ std::string CBrowserSession::Run(const std::string& url, bool resolved)
     const std::string last = screen == START_LAST_PAGE ? LoadLastPage() : std::string();
     start = screen == START_FAVORITES ? FavoritesPageUrl(m_homepage) : !last.empty() ? last : m_homepage;
   }
-  if (!Spawn(start))
+  // Test Auto's initial frame before loading the page. Starting playback
+  // during the probe could leave a queued Player.Open for the host we replace.
+  bool waitingForFrame = m_frameTransfer == FrameTransfer::Auto;
+  if (!Spawn(waitingForFrame ? "about:blank" : start))
   {
     kodi::QueueNotification(QUEUE_ERROR, "Web browser", "Cannot start cefhost (see log)");
     return {};
@@ -5130,6 +5137,10 @@ std::string CBrowserSession::Run(const std::string& url, bool resolved)
     {
       if (m_dmaBufFailed)
         retryReason = "DMA-BUF import failed";
+      // CEF may fall back to CPU compositing on its own. Those frames display
+      // the page but bypass the Skia video holes that the SwiftShader path uses.
+      else if (m_drewSoftwareFrame)
+        retryReason = "CEF returned a software frame instead of DMA-BUF";
       else if (!m_frameDrawn)
       {
         const auto ready = m_browserReady.load();
@@ -5144,6 +5155,17 @@ std::string CBrowserSession::Run(const std::string& url, bool resolved)
       {
         kodi::Log(ADDON_LOG_WARNING, "cefbrowser: %s; retrying in software copy mode", retryReason);
         break;
+      }
+      if (waitingForFrame)
+      {
+        if (!m_frameDrawn)
+          continue;
+        waitingForFrame = false;
+        const std::string address = TakeQueuedNavigation();
+        if (address.empty())
+          SendString(CH_NAVIGATE, start);
+        else
+          Navigate(address);
       }
     }
 #endif
@@ -5252,7 +5274,7 @@ std::string CBrowserSession::Run(const std::string& url, bool resolved)
   if (retryReason && !m_closeRequested)
   {
     std::lock_guard<std::mutex> lock(m_stateMutex);
-    return m_url.empty() ? start : m_url;
+    return waitingForFrame || m_url.empty() ? start : m_url;
   }
   return {};
 }

@@ -47,8 +47,9 @@ directory. They do not use the installed Chromium profile.
 
 In the browser's advanced settings, **Browser frame transfer** defaults to
 **Auto**. It tries DMA-BUF first and reopens the current page once using
-software copy if Kodi cannot import a buffer or the browser fails to produce
-a usable frame at startup. **Hardware copy** requires DMA-BUF; **Software
+software copy if CEF returns CPU-composited frames, Kodi cannot import a
+buffer, or the browser fails to produce a usable frame at startup.
+**Hardware copy** requires DMA-BUF; **Software
 copy** uses shared-memory BGRA uploads from the start. Software copy uses
 SwiftShader for browser compositing so the patched media bridge can still
 display Kodi's video inside the page.
